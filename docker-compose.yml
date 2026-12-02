@@ -1,0 +1,66 @@
+services:
+  movieclub:
+    build: .
+    pull_policy: build   # always build from the files in this folder (never tries to download an image)
+    container_name: movieclub
+    restart: unless-stopped
+    runtime: nvidia      # NVIDIA GPU for video conversion (needs the Unraid "Nvidia Driver" plugin). Remove this line if there's no NVIDIA card.
+    ports:
+      - "${PORT:-4545}:3000"
+    environment:
+      PORT: "3000"   # port inside the container; the host port is set by PORT in .env above
+      # The app runs as this user and group: Unraid's nobody:users (99:100), like Radarr. On start it gives its data and
+      # media folders to them automatically, so permissions sort themselves out. Don't add a "user:" line.
+      PUID: ${PUID:-99}
+      PGID: ${PGID:-100}
+      UMASK: ${UMASK:-002}   # new files are group-writable, so Radarr (same group) can manage them too
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in your .env file (the address you open the site at, e.g. https://movies.example.com)}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in your .env file (your Authentik application's OpenID Configuration Issuer)}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in your .env file}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in your .env file}
+      OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:?Set OIDC_ADMIN_GROUP in your .env file (the Authentik group whose members are admins)}
+      OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-Authentik}
+      SESSION_HOURS: ${SESSION_HOURS:-12}
+      CLUB_INTERVAL_DAYS: ${CLUB_INTERVAL_DAYS:-14}
+      TMDB_API_KEY: ${TMDB_API_KEY:?Set TMDB_API_KEY in your .env file (free key from themoviedb.org)}
+      CLUB_NAME: ${CLUB_NAME:-VHS Time}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      SETTINGS_KEY: ${SETTINGS_KEY:-}
+      # Email: set these in .env to keep the SMTP login out of the app (the Settings page then shows them read-only).
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
+      # Watch nights and cleanup
+      CLUB_TIMEZONE: ${CLUB_TIMEZONE:-America/New_York}   # for the suggested watch night (alternates Thu/Fri)
+      WATCH_NIGHT_HOUR: ${WATCH_NIGHT_HOUR:-21}
+      AUTO_CLEANUP: ${AUTO_CLEANUP:-true}      # delete the files of older movies
+      KEEP_ROUNDS: ${KEEP_ROUNDS:-2}           # ...keeping this many rounds (current + last)
+      # Video preparation: converts files a browser can't play. FFMPEG_HWACCEL=nvenc (in .env) uses the NVIDIA GPU.
+      FFMPEG_HWACCEL: ${FFMPEG_HWACCEL:-nvenc}
+      FFMPEG_MAX_HEIGHT: ${FFMPEG_MAX_HEIGHT:-1080}
+      FFMPEG_CPU_THREADS: ${FFMPEG_CPU_THREADS:-6}   # CPU threads a conversion may use (only matters if the GPU can't do the work)
+      # NVIDIA GPU (goes with "runtime: nvidia" above)
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility,graphics   # graphics = Vulkan, for HDR / Dolby Vision tone mapping
+      # Discord (optional): the channel webhook and the invite link shown to members. Or set them in the app (Settings > Discord).
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      DISCORD_INVITE: ${DISCORD_INVITE:-}
+      # Radarr (optional; switched on and set up in Settings > Radarr). The address and API key can live here instead of in the app.
+      RADARR_URL: ${RADARR_URL:-}
+      RADARR_API_KEY: ${RADARR_API_KEY:-}
+      # OpenSubtitles.com (optional): for Library > Subtitles > Find subtitles. Or set them in the app (Settings > Subtitles).
+      OPENSUBTITLES_API_KEY: ${OPENSUBTITLES_API_KEY:-}
+      OPENSUBTITLES_USERNAME: ${OPENSUBTITLES_USERNAME:-}
+      OPENSUBTITLES_PASSWORD: ${OPENSUBTITLES_PASSWORD:-}
+      LIBRARY_DIR: /library
+    volumes:
+      - ${DATA_PATH:-./data}:/data      # database (users, votes, reviews, chat), settings and converted copies
+      - ${MEDIA_PATH:-./media}:/media   # the club's movie files (writable: old movies' files are deleted automatically)
+      # your main movie library, READ-ONLY, so movies you already have are copied instead of downloaded (Radarr).
+      # LIBRARY_PATH must be set in .env; without a library, put a # in front of this line.
+      - ${LIBRARY_PATH:?Set LIBRARY_PATH in your .env file (your movie library folder), or comment out the /library line in docker-compose.yml}:/library:ro

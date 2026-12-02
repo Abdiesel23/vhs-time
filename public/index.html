@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VHS Time</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='1' y='19' width='62' height='26' rx='4' fill='%2314161f' stroke='%23454c68' stroke-width='2'/%3E%3Crect x='9' y='23' width='46' height='18' rx='2' fill='%23f4ecd4'/%3E%3Crect x='9' y='23' width='46' height='6' rx='2' fill='%23d8322c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <!-- install on phones: the manifest is fetched with cookies so it gets through a sign-in gate in front of the app -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <meta name="theme-color" content="#0b1026">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="VHS Time">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+</head>
+<body>
+  <header id="top" class="hidden">
+    <a class="brand" href="#/home"><span id="markslot"></span><span id="brand" class="wordmark">VHS Time</span></a>
+    <nav id="nav">
+      <a href="#/home" data-route="home">Current round</a>
+      <a href="#/watch" data-route="watch">Watch</a>
+      <a href="#/history" data-route="history">History</a>
+      <a href="#/library" data-route="library">Library</a>
+      <a href="#/streams" data-route="streams" class="admin-only">Streams</a>
+      <a href="#/members" data-route="members" class="admin-only">Members</a>
+      <a href="#/settings" data-route="settings" class="admin-only">Settings</a>
+    </nav>
+    <div class="me">
+      <span id="meName"></span>
+      <button class="link hidden" id="installBtn" data-act="installApp">Install app</button>
+      <button class="link" data-act="mySettings">My settings</button>
+      <button class="link" data-act="logout">Sign out</button>
+    </div>
+  </header>
+
+  <main id="view"></main>
+  <footer id="foot">Movie data and images from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
+  <div id="toasts" aria-live="polite"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

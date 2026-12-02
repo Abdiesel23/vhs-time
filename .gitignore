@@ -1,0 +1,13 @@
+node_modules
+data
+media
+.env
+
+# logs
+npm-debug.log*
+*.log
+
+# system files from Windows and macOS
+Thumbs.db
+desktop.ini
+.DS_Store
