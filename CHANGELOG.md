@@ -6,6 +6,39 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.2.3 (2026-12-04)
+
+### Upgrade notes
+
+- **Nothing to change in `.env`.** Replace `docker-compose.yml`, then Compose Down / Compose Up. The app ends up with exactly the same settings as before.
+- **If you added settings straight into the old compose file's `environment:` list,** move them into `.env` instead: that list is gone, and `.env` is now the one place for settings.
+
+### Changed
+
+- **`docker-compose.yml` reads `.env` directly** (`env_file`) instead of listing every setting, so it went from 80 lines to about 40. New settings in future versions only need a line in `.env`. A few values stay fixed inside the container whatever `.env` says (the internal port and folders), and Compose still refuses to start, with a clear message, until the required sign-in settings are filled in.
+
+### Fixed
+
+- **Settings left empty in `.env` use their defaults.** Compose used to fill these in; now the app does it itself. An empty `PUID=` or `PGID=` used to mean root (user 0) when running the app outside this compose file; it now means 99:100. An empty `WATCH_NIGHT_HOUR=` meant midnight and an empty `FFMPEG_MAX_HEIGHT=` meant no limit; they now mean 9 PM and 1080p.
+
+---
+
+## 1.2.2 (2026-12-04)
+
+### Upgrade notes
+
+- **Nothing to change in `.env`.** Replace `docker-compose.yml` and the `Dockerfile` with the new ones, then Compose Down / Compose Up as usual. The database is unchanged.
+- If you edited `docker-compose.yml` yourself, add the `security_opt` and `logging` lines from the new one.
+
+### Changed
+
+- **Container logs are capped** at three files of 10 MB each. Docker keeps logs forever by default, which can slowly fill the disk on a server that's never restarted.
+- **`no-new-privileges`** is on: nothing inside the container can gain extra rights later. The start-up switch to `PUID:PGID` (giving rights up) and GPU access work as before.
+- **One health check, in the `Dockerfile`.** The copy in `docker-compose.yml` is gone (they had drifted apart). `docker ps` still shows "healthy" once the site answers; the check also works without the `PORT` setting now.
+- **`.gitattributes`** keeps line endings as LF on Windows checkouts too.
+
+---
+
 ## 1.2.1 (2026-12-04)
 
 ### Upgrade notes

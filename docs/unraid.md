@@ -13,7 +13,7 @@ From **Apps** (Community Applications), install **Docker Compose Manager**.
 
 ## 3. Create `.env`
 
-Copy `.env.example` to `.env` in the same folder and fill in at least:
+Copy `.env.example` to `.env` in the same folder and fill in at least the lines below. It must sit next to `docker-compose.yml`, which reads it directly; if Compose Up says the `.env` file wasn't found, that's why.
 
 ```
 PUBLIC_URL=https://movies.example.com

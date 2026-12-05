@@ -6,8 +6,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const PUID = Number(process.env.PUID ?? 99);
-const PGID = Number(process.env.PGID ?? 100);
+// An empty or invalid value (PUID= in .env) means the default, never 0 (root).
+const idFrom = (v, fallback) => (/^\d+$/.test(String(v ?? '').trim()) ? Number(v) : fallback);
+const PUID = idFrom(process.env.PUID, 99);
+const PGID = idFrom(process.env.PGID, 100);
 
 if (process.getuid && process.getuid() === 0 && PUID !== 0) {
   const dirs = [process.env.DATA_DIR || '/data', process.env.MEDIA_DIR || '/media', process.env.CONVERT_DIR].filter(

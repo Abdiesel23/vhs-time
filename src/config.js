@@ -17,7 +17,7 @@ const PROVIDER_NAME = process.env.OIDC_PROVIDER_NAME || 'Authentik';
 const ADMIN_GROUP = (process.env.OIDC_ADMIN_GROUP || '').trim();
 // Suggested watch night: alternates Thursday / Friday at this hour, in the club's time zone.
 const CLUB_TZ = schedule.validZone(process.env.CLUB_TIMEZONE || '') ? process.env.CLUB_TIMEZONE : 'UTC';
-const WATCH_HOUR = Math.min(23, Math.max(0, Math.round(Number(process.env.WATCH_NIGHT_HOUR ?? 21))));
+const WATCH_HOUR = Math.min(23, Math.max(0, Math.round(Number(process.env.WATCH_NIGHT_HOUR || 21))));
 const STARTED = Date.now();
 const VIDEO_EXT = new Set([
   '.mp4',
@@ -56,7 +56,8 @@ if (missing.length) {
 }
 const CONVERT_DIR = path.resolve(process.env.CONVERT_DIR || path.join(DATA_DIR, 'converted'));
 // Size limits for what gets streamed (admin Settings > Video quality). Defaults: 1080p, 6 Mbps.
-const ENV_MAX_HEIGHT = process.env.FFMPEG_MAX_HEIGHT === undefined ? 1080 : Number(process.env.FFMPEG_MAX_HEIGHT);
+const ENV_MAX_HEIGHT =
+  String(process.env.FFMPEG_MAX_HEIGHT ?? '').trim() === '' ? 1080 : Number(process.env.FFMPEG_MAX_HEIGHT);
 // The main movie library, mounted read-only, so Radarr can copy movies the library already has (optional)
 const LIBRARY_DIR = path.resolve(process.env.LIBRARY_DIR || '/library');
 // Behind a reverse proxy: TRUST_PROXY=true trusts one hop (e.g. Nginx Proxy Manager); a number trusts that many.
