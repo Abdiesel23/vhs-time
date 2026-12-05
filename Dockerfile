@@ -8,7 +8,8 @@ WORKDIR /app
 # With a package-lock.json (see README, "Pinned package versions") every build installs exactly the same versions;
 # without one it installs the newest versions package.json allows.
 COPY package.json package-lock.json* ./
-RUN if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund; \
+# The lock file pins exact versions; if it's missing or out of date (e.g. after package.json changed), fall back to npm install.
+RUN if [ -f package-lock.json ] && npm ci --omit=dev --no-audit --no-fund; then :; \
     else npm install --omit=dev --no-audit --no-fund; fi
 
 # ---- runtime stage ----
@@ -23,10 +24,19 @@ ENV NODE_ENV=production \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg libvulkan1 mesa-vulkan-drivers libglvnd0 libglx0 libegl1 libx11-6 libxext6 \
  && rm -rf /var/lib/apt/lists/*
+# Intel and AMD GPUs (FFMPEG_HWACCEL=qsv or vaapi): VAAPI video drivers and Intel's Quick Sync runtime. Each one is
+# optional: one that isn't available is skipped, so it can never break the build. (Intel's full driver is in Debian's
+# "non-free" section; the free one is the fallback.) Not needed for NVIDIA or CPU-only, but harmless there.
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources; fi \
+ && apt-get update \
+ && (apt-get install -y --no-install-recommends intel-media-va-driver-non-free || apt-get install -y --no-install-recommends intel-media-va-driver || echo "Skipped: Intel VAAPI driver") \
+ && for p in mesa-va-drivers libvpl2 libmfx-gen1.2 vainfo; do apt-get install -y --no-install-recommends "$p" || echo "Skipped optional package: $p"; done \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 # every server file (*.js), so a new one can never be left out of the image
 COPY package.json *.js ./
+COPY src ./src
 COPY public ./public
 RUN mkdir -p /data /media
 # No USER line: entry.js starts as root only to give the data and media folders to PUID:PGID (99:100 by default),

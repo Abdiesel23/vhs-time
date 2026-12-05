@@ -1,0 +1,290 @@
+'use strict';
+// Admin settings, the status card and the backup download.
+const db = require('../db');
+const fs = require('fs');
+const { EMAIL_RE } = require('../notify');
+const { createBackup } = require('../backup');
+const {
+  APP_VERSION,
+  AUTO_CLEANUP,
+  CLUB_NAME,
+  CLUB_TZ,
+  DATA_DIR,
+  KEEP_ROUNDS,
+  LIBRARY_DIR,
+  MEDIA_DIR,
+  REAL_IP_HEADER,
+  STARTED,
+  TRUST_PROXY,
+  WATCH_HOUR,
+} = require('../config');
+const { HttpError, ah, clientIp, cloudflareIp, privateIp, rateLimit } = require('../web');
+
+module.exports = function registerAdminRoutes(ctx) {
+  const {
+    NOTIFY_EVENTS,
+    activeCasts,
+    adminOnly,
+    app,
+    auth,
+    checkRadarrHealth,
+    cleanupStatus,
+    discord,
+    getMovie,
+    libraryMounted,
+    movieInfo,
+    notifier,
+    notifyEventsView,
+    radarr,
+    radarrProblems,
+    settings,
+    subtitles,
+    toolCheck,
+    transcoder,
+    videoLimits,
+  } = ctx;
+
+  function settingsView() {
+    const m = notifier.mailConfig();
+    return {
+      mail: {
+        host: m.host,
+        port: m.port,
+        secure: !!m.secure,
+        user: m.user,
+        from: m.from,
+        fromName: m.fromName,
+        hasPassword: notifier.hasPassword(),
+        fromEnv: notifier.usingEnv,
+      },
+      timing: notifier.timing(),
+      emailReady: notifier.emailReady(),
+      discord: discord.view(),
+      video: (({ maxMbps, maxHeight, ladder }) => ({ maxMbps, maxHeight, ladder }))(videoLimits()),
+      radarr: { ...radarr.view(), library: { path: LIBRARY_DIR, mounted: libraryMounted() }, problems: radarrProblems },
+      subtitles: subtitles.view(),
+      movieInfo: movieInfo.view(),
+      backup: { last: settings.get('backup.last', null), keyInEnv: !!process.env.SETTINGS_KEY },
+      notifyEvents: notifyEventsView(),
+    };
+  }
+
+  app.get('/api/admin/settings', auth, adminOnly, (req, res) => res.json(settingsView()));
+
+  app.put('/api/admin/settings', auth, adminOnly, (req, res) => {
+    const { mail, timing, password } = req.body || {};
+    if (req.body && req.body.discord) {
+      try {
+        discord.save(req.body.discord);
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }
+    if (req.body && req.body.notifyEvents && typeof req.body.notifyEvents === 'object') {
+      const prev = settings.get('notifyEvents', {}) || {};
+      const next = {};
+      for (const k of Object.keys(NOTIFY_EVENTS)) {
+        const v = req.body.notifyEvents[k] || {};
+        next[k] = {
+          email: typeof v.email === 'boolean' ? v.email : !(prev[k] && prev[k].email === false),
+          push: typeof v.push === 'boolean' ? v.push : !(prev[k] && prev[k].push === false),
+        };
+      }
+      settings.set('notifyEvents', next);
+    }
+    if (req.body && req.body.subtitles && typeof req.body.subtitles === 'object') subtitles.save(req.body.subtitles);
+    if (req.body && req.body.movieInfo && typeof req.body.movieInfo === 'object') movieInfo.save(req.body.movieInfo);
+    if (req.body && req.body.radarr) {
+      try {
+        radarr.save(req.body.radarr);
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+      checkRadarrHealth().catch(() => {}); // re-check right away with the new settings
+    }
+    if ((mail || password || (req.body && req.body.clearPassword)) && notifier.usingEnv) {
+      if (mail || password)
+        throw new HttpError(
+          400,
+          "Email is set in the .env file (SMTP_HOST and the rest), so it can't be changed here. Edit .env and recreate the container.",
+        );
+    } else if (mail) {
+      const host = String(mail.host || '').trim();
+      const port = Number(mail.port);
+      const user = String(mail.user || '').trim();
+      const from = String(mail.from || '').trim();
+      if (!host || !/^[A-Za-z0-9.-]+$/.test(host))
+        throw new HttpError(400, 'Enter the SMTP server address, e.g. smtp.gmail.com');
+      if (!Number.isInteger(port) || port < 1 || port > 65535)
+        throw new HttpError(400, 'Port must be a number between 1 and 65535');
+      if (from && !EMAIL_RE.test(from)) throw new HttpError(400, 'The "from" address does not look right');
+      settings.set('mail', {
+        host,
+        port,
+        secure: mail.secure === true,
+        user,
+        from,
+        fromName: String(mail.fromName || '')
+          .trim()
+          .slice(0, 60),
+      });
+    }
+    if (!notifier.usingEnv && typeof password === 'string' && password.length)
+      settings.setSecret('mail.pass', password.replace(/\s+/g, '')); // Google shows app passwords with spaces
+    if (!notifier.usingEnv && req.body && req.body.clearPassword === true) settings.setSecret('mail.pass', '');
+    if (req.body && req.body.video) {
+      const maxMbps = Number(req.body.video.maxMbps),
+        maxHeight = Number(req.body.video.maxHeight);
+      if (!Number.isFinite(maxMbps) || maxMbps < 0 || maxMbps > 100 || (maxMbps > 0 && maxMbps < 1))
+        throw new HttpError(400, 'The bitrate limit must be between 1 and 100 Mbps (or 0 for no limit)');
+      if (![0, 480, 720, 1080, 1440, 2160].includes(maxHeight))
+        throw new HttpError(400, 'Pick a maximum size from the list');
+      const prev = settings.get('video', {}) || {};
+      settings.set('video', {
+        maxMbps: Math.round(maxMbps * 10) / 10,
+        maxHeight,
+        ladder: typeof req.body.video.ladder === 'boolean' ? req.body.video.ladder : prev.ladder !== false,
+      });
+    }
+    if (timing) {
+      const pickHours = Number(timing.pickHours);
+      const remind = Number(timing.remindHoursBefore);
+      const voteHours = timing.voteHours === undefined ? notifier.timing().voteHours : Number(timing.voteHours);
+      if (!Number.isInteger(voteHours) || voteHours < 0 || voteHours > 24 * 14)
+        throw new HttpError(400, 'Time to vote must be 0 (no limit) to 336 hours');
+      if (!Number.isInteger(pickHours) || pickHours < 0 || pickHours > 24 * 30)
+        throw new HttpError(400, 'Time to pick must be 0 (no limit) to 720 hours');
+      if (!Number.isInteger(remind) || remind < 0 || (pickHours > 0 && remind >= pickHours))
+        throw new HttpError(400, 'The reminder must come before the deadline (or be 0 for none)');
+      settings.set('timing', { voteHours, pickHours, remindHoursBefore: remind });
+    }
+    res.json(settingsView());
+  });
+
+  app.post(
+    '/api/admin/settings/test-email',
+    auth,
+    adminOnly,
+    rateLimit(10, 10 * 60_000),
+    ah(async (req, res) => {
+      const to = String((req.body || {}).to || req.user.contact_email || req.user.email || '').trim();
+      try {
+        await notifier.sendEmail(to, {
+          subject: `${CLUB_NAME}: test email`,
+          text: `This is a test from ${CLUB_NAME}. If you can read this, email reminders are working.`,
+        });
+        res.json({ ok: true, to });
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }),
+  );
+
+  app.post(
+    '/api/admin/settings/test-discord',
+    auth,
+    adminOnly,
+    rateLimit(10, 10 * 60_000),
+    ah(async (req, res) => {
+      try {
+        await discord.test();
+        res.json({ ok: true });
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }),
+  );
+
+  app.post(
+    '/api/admin/movieinfo/test',
+    auth,
+    adminOnly,
+    rateLimit(60, 3600e3),
+    ah(async (req, res) => {
+      if (req.body && typeof req.body === 'object') movieInfo.save(req.body);
+      res.json(await movieInfo.test());
+    }),
+  );
+
+  function diskOf(dir) {
+    try {
+      const s = fs.statfsSync(dir);
+      return { free: s.bavail * s.bsize, total: s.blocks * s.bsize };
+    } catch {
+      return null;
+    }
+  }
+
+  app.get('/api/admin/status', auth, adminOnly, (req, res) => {
+    const q = transcoder.status();
+    const active = q.activeId ? getMovie(q.activeId) : null;
+    res.json({
+      disk: { media: diskOf(MEDIA_DIR), data: diskOf(DATA_DIR) },
+      conversion: {
+        active: active
+          ? {
+              id: active.id,
+              title: active.title,
+              progress: Math.round((active.prep_progress || 0) * 100),
+              note: active.prep_note,
+            }
+          : null,
+        queued: q.queued,
+        hwaccel: transcoder.hwaccel,
+        limits: videoLimits(),
+        ffmpeg: toolCheck.ffmpeg,
+        gpu: toolCheck.gpu,
+        failed: db
+          .prepare("SELECT id, title, prep_error FROM movies WHERE prep_status = 'failed'")
+          .all()
+          .map((m) => ({ id: m.id, title: m.title, error: m.prep_error })),
+      },
+      email: { ready: notifier.emailReady(), last: notifier.lastResult() },
+      discord: { ready: discord.ready(), last: discord.lastResult() },
+      casts: activeCasts(),
+      radarr: {
+        on: radarr.enabled(),
+        configured: radarr.configured(),
+        last: radarr.view().last,
+        library: libraryMounted(),
+        problems: radarrProblems,
+      },
+      cleanup: { enabled: AUTO_CLEANUP, keepRounds: KEEP_ROUNDS, last: cleanupStatus.last },
+      movieSearch: movieInfo.enabled(),
+      movieInfo: (({ name, choice, fallback, health, provider }) => ({
+        name,
+        choice,
+        fallback,
+        health: provider ? health[provider] || null : null,
+      }))(movieInfo.view()),
+      watchNight: { timezone: CLUB_TZ, hour: WATCH_HOUR },
+      visitor: (() => {
+        const ip = clientIp(req);
+        return {
+          ip,
+          private: privateIp(ip),
+          cloudflareAddr: cloudflareIp(ip),
+          viaCloudflare: !!req.get('cf-ray'),
+          trustProxy: TRUST_PROXY,
+          realIpHeader: REAL_IP_HEADER,
+          hasCfHeader: !!req.get('cf-connecting-ip'),
+        };
+      })(),
+      uptimeSec: Math.round((Date.now() - STARTED) / 1000),
+      version: APP_VERSION,
+    });
+  });
+
+  // Settings > Backup: the database and keys as one .zip (see backup.js), for a fresh install or starting over.
+  app.get('/api/admin/backup', auth, adminOnly, rateLimit(20, 3600e3), (req, res) => {
+    const { zip, at } = createBackup({ db, dataDir: DATA_DIR, version: APP_VERSION });
+    settings.set('backup.last', { at: at.toISOString(), by: req.user.username, bytes: zip.length });
+    console.log(`${req.user.username} downloaded a backup (${Math.round(zip.length / 1024)} KB)`);
+    res.set({
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="vhs-time-backup-${at.toISOString().slice(0, 10)}.zip"`,
+      'Cache-Control': 'no-store',
+    });
+    res.send(zip);
+  });
+};

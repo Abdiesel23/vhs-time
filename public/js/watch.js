@@ -1,0 +1,93 @@
+// The watch page.
+import { state } from './state.js';
+import { TV_ICON, castPrepare } from './cast.js';
+import { $, esc, view } from './helpers.js';
+import { nextNight, runtimeBadge } from './home.js';
+import { setupParty, teardownParty } from './party.js';
+import { GEAR_ICON, attachVideo } from './quality.js';
+import { FS_ICON, resizeHintSeen, setupLayout } from './watch-layout.js';
+
+// how long last round's movie stays up (it is removed when the current round ends, to free up space)
+export function availabilityText(prev) {
+  if (!prev || !prev.endsWithRound) return '';
+  if (!prev.until) return 'Available until this round ends';
+  const days = Math.ceil((Date.parse(prev.until) - Date.now()) / 864e5);
+  return days > 1 ? `Available to watch for ${days} more days` : 'Last day to watch';
+}
+export function renderWatch() {
+  const prev = state.S.previous;
+  const cur = state.S.week && state.S.week.status === 'watching' && state.S.week.movie ? state.S.week : null;
+  const isCurrent = !state.watchWeek || (cur && state.watchWeek === cur.id);
+  const target = isCurrent ? cur : prev && prev.weekId === state.watchWeek ? prev : null;
+  if (!target) {
+    teardownParty();
+    view.innerHTML = isCurrent
+      ? `<div class="empty"><h2>Nothing to watch yet</h2><p>The movie shows up here once the current round's pick is made.</p>${prev ? `<p>Meanwhile, last round's movie, <b>${esc(prev.movie.title)}</b>, is still up. <span class="muted">${esc(availabilityText(prev))}.</span></p><a class="btn primary" href="#/watch/${prev.weekId}">Watch ${esc(prev.movie.title)}</a> ` : ''}<a class="btn" href="#/home">Back to the current round</a></div>`
+      : `<div class="empty"><h2>No longer available</h2><p>That movie's file was removed to free up space. Its reviews are still in History.</p><a class="btn" href="#/watch">Watch the current movie</a></div>`;
+    return;
+  }
+  const weekId = isCurrent ? target.id : target.weekId;
+  const m = target.movie;
+  const w = target;
+  const head = `<h2>${esc(m.title)}</h2><span class="muted">${m.year || ''}</span>${m.runtime ? `<span class="muted small">${runtimeBadge(m.runtime)}</span>` : ''}${isCurrent && nextNight(w) ? `<span class="badge accent">Watch night: ${esc(nextNight(w).label)}</span>` : ''}
+        ${isCurrent ? '' : `<span class="badge">Last round's movie</span>${availabilityText(prev) ? `<span class="badge accent">${esc(availabilityText(prev))}</span>` : ''}${cur ? `<a class="small ml-auto" href="#/watch">Go to this round's movie, ${esc(cur.movie.title)} →</a>` : ''}`}`;
+  const vidNow = $('#vid');
+  if (
+    state.party &&
+    state.party.movieId === m.id &&
+    state.party.weekId === weekId &&
+    vidNow &&
+    vidNow.dataset.ready === (m.prep.status === 'ready' ? '1' : '0')
+  ) {
+    // keep the player running
+    const h = $('.weekhead');
+    if (h) h.innerHTML = head;
+    return;
+  }
+  teardownParty();
+  view.innerHTML = `
+      <div class="weekhead">${head}</div>
+      <div class="watch ${state.watchMode === 'solo' ? 'solo' : ''}">
+        <section>
+          <div class="player-box">
+          <div class="player-wrap">
+            ${m.prep.status !== 'ready' ? `<div class="empty"><h2>${m.prep.status === 'failed' ? 'This video could not be prepared' : 'Getting the video ready...'}</h2><p class="muted">${m.prep.status === 'failed' ? esc(m.prep.error) : 'It will start loading here by itself when it is ready.'}</p></div>` : ''}
+            <video id="vid" data-ready="${m.prep.status === 'ready' ? 1 : 0}" ${m.prep.status !== 'ready' ? 'class="hidden"' : ''} controls controlslist="nofullscreen" playsinline preload="metadata" ${m.prep.status === 'ready' && !m.hls ? `src="/stream/${m.id}"` : ''}>${m.hasSubs ? `<track kind="subtitles" src="/subs/${m.id}" srclang="en" label="Subtitles">` : ''}</video>
+            <button class="fs-catch" id="fsCatch" type="button" title="Full screen" aria-label="Full screen"></button>
+            <button class="tap hidden" id="tap" type="button">▶ Tap to join playback</button>
+            <div class="cast-overlay hidden" id="castOverlay" aria-live="polite"></div>
+            <div class="floaters" id="floaters"></div>
+            <div class="q-wrap hidden" id="qWrap">
+              <button type="button" class="q-btn" id="qBtn" aria-haspopup="menu" aria-expanded="false" title="Quality">${GEAR_ICON}<span id="qNow">Auto</span></button>
+              <div class="q-menu hidden" id="qMenu" role="menu"></div>
+            </div>
+            <button type="button" class="fs-icon" id="fsBtn" aria-label="Full screen" title="Full screen (or double-click the video)">${FS_ICON}</button>
+          </div>
+            <span class="grip" id="grip" role="slider" tabindex="0" aria-label="Video size: drag the corner, or use the arrow keys" title="Drag the corner to resize"></span>
+            <span class="grip-hint ${resizeHintSeen() ? 'gone' : ''}" id="gripHint" aria-hidden="true">resize <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10L10 2M4.5 2H10V7.5"/></svg></span>
+          </div>
+          <div class="watchbar">
+            <div class="seg" role="group" aria-label="How do you want to watch?">
+              <button type="button" data-act="mode" data-mode="group" aria-pressed="${state.watchMode === 'group'}">Watch with group</button>
+              <button type="button" data-act="mode" data-mode="solo" aria-pressed="${state.watchMode === 'solo'}">Watch solo</button>
+            </div>
+            <button type="button" class="cast-btn" data-act="cast" title="Cast to TV (watches solo)" aria-label="Cast to TV. Casting watches solo.">${TV_ICON}<span>Cast <small>(solo)</small></span></button>
+            <span class="muted small" id="partyNote">Connecting...</span>
+            <div class="reacts">${(state.cfg.reactions || []).map((e) => `<button type="button" data-act="react" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
+          </div>
+        </section>
+        <aside class="chat">
+          <h3>Chat</h3>
+          <div id="msgs" aria-live="polite"></div>
+          <form id="chatForm"><input id="chatInput" maxlength="500" placeholder="Say something..." autocomplete="off" aria-label="Chat message"><button class="primary">Send</button></form>
+        </aside>
+        <div class="fs-bar">
+          <button type="button" class="sm" id="fsChat" aria-pressed="false">Show chat</button>
+          <button type="button" class="sm" id="fsExit">Exit full screen</button>
+        </div>
+      </div>`;
+  setupParty(m, weekId);
+  setupLayout();
+  attachVideo(state.party, m);
+  castPrepare(state.party, m);
+}

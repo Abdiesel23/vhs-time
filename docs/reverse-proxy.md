@@ -1,0 +1,222 @@
+# Reverse proxy, HTTPS and visitor addresses
+
+VHS Time listens on plain HTTP (port 3000 in the container). Put it behind a reverse proxy or a tunnel that adds HTTPS. HTTPS is required for phone installs, notifications and casting.
+
+Whatever you use, the proxy has to:
+
+1. **Pass WebSockets through.** Group watch, chat and live updates use them.
+2. **Stream video without buffering it.** Turn buffering off for the app (`proxy_buffering off;` in nginx), or the proxy saves big chunks of video to disk before sending them on. That shows up as stalls, jumpy bandwidth charts and spikes of hundreds of Mbps on the Streams page.
+3. **Tell the app the visitor's real address** (below), so rate limits and cast-link checks work per member.
+4. **Let `/cast/` through without the sign-in gate**, if you use forward auth and want casting (see [Cast links](#cast-links-and-forward-auth)).
+
+---
+
+## Visitor addresses: `TRUST_PROXY` and `REAL_IP_HEADER`
+
+Behind a proxy, every request seems to come from the proxy. Two settings in `.env` fix that:
+
+| Setting | What it does |
+|---|---|
+| `TRUST_PROXY=true` | Believe the proxy's `X-Forwarded-For` header (one proxy hop). With two proxies in a row, set the number of hops instead, e.g. `2`. |
+| `REAL_IP_HEADER=…` | Read the address from this one header instead. Only used when `TRUST_PROXY` is on. |
+
+**Only name a header your proxy always sets itself.** Visitors can send any header they like, so a header the proxy just passes along could be faked.
+
+| Your setup | `.env` |
+|---|---|
+| Caddy, Traefik or nginx, no Cloudflare | `TRUST_PROXY=true` |
+| Nginx Proxy Manager, with or without Cloudflare's orange cloud | `TRUST_PROXY=true` and `REAL_IP_HEADER=x-real-ip` |
+| Cloudflare Tunnel straight to the app | `TRUST_PROXY=true` and `REAL_IP_HEADER=cf-connecting-ip` |
+| Cloudflare Tunnel to a proxy, then the app | what that proxy needs (row 1 or 2), with the proxy set up to trust Cloudflare (below) |
+
+**Check it:** open **Settings > Status > Visitor addresses** from a phone on mobile data (not your home Wi-Fi). It should show the phone's public address.
+- **A private address** (192.168…, 10…, 172.16–31…): the app sees the proxy. Set `TRUST_PROXY`, or use a higher hop count.
+- **A Cloudflare address**: the app sees Cloudflare. Set `REAL_IP_HEADER` as in the table.
+
+> **Upgrading from 1.0?** Version 1.0 read Cloudflare's `CF-Connecting-IP` header automatically whenever `TRUST_PROXY` was on. That header can be faked by anyone who reaches your proxy without going through Cloudflare, so it's now only read when you ask for it with `REAL_IP_HEADER`.
+
+---
+
+## Caddy
+
+The simplest option: automatic HTTPS, WebSockets and no buffering out of the box.
+
+```caddyfile
+movies.example.com {
+    reverse_proxy vhs-time:3000 {
+        flush_interval -1
+    }
+}
+```
+
+`.env`: `TRUST_PROXY=true`.
+
+---
+
+## Nginx Proxy Manager (NPM)
+
+1. **Add a Proxy Host:** your domain, scheme `http`, forward to the app's address and port. Switch on **Websockets Support** and **Block Common Exploits**.
+2. **SSL tab:** request a Let's Encrypt certificate, and turn on **Force SSL** and **HTTP/2**.
+3. **Advanced tab:** add
+
+   ```nginx
+   proxy_buffering off;
+   proxy_request_buffering off;
+   ```
+
+4. **`.env`:** `TRUST_PROXY=true` and `REAL_IP_HEADER=x-real-ip`.
+
+NPM fills in `X-Real-IP` itself on every request, so visitors can't fake it.
+
+### NPM behind Cloudflare's orange cloud
+
+With Cloudflare proxying your domain, NPM sees Cloudflare's address unless it's told to trust Cloudflare's header. NPM already knows Cloudflare's address ranges (it downloads them on start), so this one line in the **Advanced** tab is enough:
+
+```nginx
+real_ip_header CF-Connecting-IP;
+```
+
+NPM then only believes `CF-Connecting-IP` when the request really came from Cloudflare, and puts the result in `X-Real-IP`. (If you've written your own `location /` block in the Advanced tab, it must set `X-Real-IP` itself: see the forward-auth example below.) Keep `REAL_IP_HEADER=x-real-ip` in the app: don't use `cf-connecting-ip` here, because NPM passes that header along unchecked, so someone who reaches your server directly could fake it.
+
+To also stop people from skipping Cloudflare, only allow Cloudflare's addresses to reach port 443 (in your router or firewall, or with `allow`/`deny` lines in NPM).
+
+### NPM with Authentik in front (forward auth)
+
+This is Authentik's own NPM setup, plus the extra lines VHS Time needs. Put it all in the **Advanced** tab (replace `authentik-server:9000` with your Authentik address):
+
+```nginx
+proxy_buffers 8 16k;          # Authentik sends large headers
+proxy_buffer_size 32k;
+port_in_redirect off;
+
+location / {
+    proxy_pass $forward_scheme://$server:$port;
+    # NPM's own settings don't apply inside a custom "location /", so the address headers,
+    # WebSockets and streaming are all set here
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $http_connection;
+    proxy_buffering off;
+    proxy_request_buffering off;
+
+    auth_request /outpost.goauthentik.io/auth/nginx;
+    error_page 401 = @goauthentik_proxy_signin;
+    auth_request_set $auth_cookie $upstream_http_set_cookie;
+    add_header Set-Cookie $auth_cookie;
+}
+
+# TVs can't sign in: cast links skip Authentik (the app checks them itself)
+location ^~ /cast/ {
+    proxy_pass $forward_scheme://$server:$port;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_http_version 1.1;
+    proxy_buffering off;
+}
+
+location /outpost.goauthentik.io {
+    proxy_pass http://authentik-server:9000/outpost.goauthentik.io;
+    proxy_set_header Host $host;
+    proxy_set_header X-Original-URL $scheme://$http_host$request_uri;
+    add_header Set-Cookie $auth_cookie;
+    auth_request_set $auth_cookie $upstream_http_set_cookie;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+}
+
+location @goauthentik_proxy_signin {
+    internal;
+    add_header Set-Cookie $auth_cookie;
+    return 302 /outpost.goauthentik.io/start?rd=$scheme://$http_host$request_uri;
+}
+```
+
+Add `real_ip_header CF-Connecting-IP;` at the top too if Cloudflare's orange cloud is on. In Authentik, create a **Proxy Provider** in *Forward auth (single application)* mode for the domain, add it to an application and to the embedded outpost. See [authentication.md](authentication.md) for how this front door and the app's own sign-in work together.
+
+---
+
+## Traefik
+
+Traefik streams responses without buffering by default, and passes WebSockets automatically. Labels on the VHS Time service (add a `docker-compose.override.yml` next to `docker-compose.yml`, so app updates never overwrite them):
+
+```yaml
+services:
+  vhs-time:
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.vhs.rule: Host(`movies.example.com`)
+      traefik.http.routers.vhs.entrypoints: websecure
+      traefik.http.routers.vhs.tls.certresolver: letsencrypt
+      traefik.http.services.vhs.loadbalancer.server.port: "3000"
+    networks: [proxy]
+networks:
+  proxy:
+    external: true
+```
+
+`.env`: `TRUST_PROXY=true`. (Don't add Traefik's `buffering` middleware: it would hold video back.)
+
+### Traefik with Authentik in front (forward auth)
+
+Add a forward-auth middleware, a router for Authentik's outpost path, and a router for `/cast/` without the middleware:
+
+```yaml
+services:
+  vhs-time:
+    labels:
+      traefik.enable: "true"
+      # the club, behind Authentik
+      traefik.http.routers.vhs.rule: Host(`movies.example.com`)
+      traefik.http.routers.vhs.entrypoints: websecure
+      traefik.http.routers.vhs.tls.certresolver: letsencrypt
+      traefik.http.routers.vhs.middlewares: authentik@docker
+      # cast links skip Authentik (the longer rule wins)
+      traefik.http.routers.vhs-cast.rule: Host(`movies.example.com`) && PathPrefix(`/cast/`)
+      traefik.http.routers.vhs-cast.entrypoints: websecure
+      traefik.http.routers.vhs-cast.tls.certresolver: letsencrypt
+      traefik.http.routers.vhs-cast.service: vhs
+      traefik.http.services.vhs.loadbalancer.server.port: "3000"
+      # the forward-auth middleware
+      traefik.http.middlewares.authentik.forwardauth.address: http://authentik-server:9000/outpost.goauthentik.io/auth/traefik
+      traefik.http.middlewares.authentik.forwardauth.trustForwardHeader: "true"
+      traefik.http.middlewares.authentik.forwardauth.authResponseHeaders: X-authentik-username,X-authentik-groups,X-authentik-email,X-authentik-name,X-authentik-uid
+```
+
+And on the Authentik server's service, a router so `/outpost.goauthentik.io/` on your club's domain reaches Authentik:
+
+```yaml
+      traefik.http.routers.vhs-outpost.rule: Host(`movies.example.com`) && PathPrefix(`/outpost.goauthentik.io/`)
+      traefik.http.routers.vhs-outpost.entrypoints: websecure
+      traefik.http.routers.vhs-outpost.tls.certresolver: letsencrypt
+```
+
+In Authentik, create a **Proxy Provider** in *Forward auth (single application)* mode for the domain and add it to the embedded outpost.
+
+---
+
+## Cloudflare Tunnel
+
+A tunnel (`cloudflared`) needs no open ports. In the Cloudflare dashboard: **Zero Trust > Networks > Tunnels**, create a tunnel, run its `cloudflared` container, and add a **Public hostname** for the club pointing to `http://vhs-time:3000` (or to your reverse proxy).
+
+- **Straight to the app:** `.env` `TRUST_PROXY=true` and `REAL_IP_HEADER=cf-connecting-ip`. That's safe here because nothing reaches the app except through the tunnel (don't also publish the app's port).
+- **Through a proxy:** set up the proxy as above, with it trusting Cloudflare's header.
+
+**Sign-in gate with Cloudflare Access (optional).** Instead of Authentik forward auth, Cloudflare can check who gets in: **Zero Trust > Access > Applications > Add an application > Self-hosted**, for your club's domain, with a policy for your members' emails. Then add a **second application** for the path `/cast/` on the same domain with a **Bypass** policy (Everyone), so TVs can play cast links. Members still sign in to the app itself with OIDC (any provider, see [authentication.md](authentication.md)).
+
+**Video over Cloudflare.** Cloudflare doesn't let you turn off its own buffering, and its terms for the free plan restrict serving large amounts of video through its network. Plenty of people stream to a small group this way, but know that it's Cloudflare's call. For heavy use, a direct connection (or a VPN like Tailscale for members) avoids the question.
+
+---
+
+## Cast links and forward auth
+
+A TV can't sign in, so cast links (`/cast/…`) have to skip a forward-auth gate. The app checks them itself: each link plays one movie, expires after the movie's length plus 3 hours, stops working if used from more than 2 addresses, and admins can revoke them all. The NPM and Traefik setups above already include the `/cast/` exception.
+
+**Test it:** `curl -I https://movies.example.com/cast/test/master.m3u8` should get a **404** from the app, not a redirect to Authentik. Or use **Test TV links** in Settings.
+
+Without forward auth (the app's own OIDC sign-in only), nothing extra is needed.

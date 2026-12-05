@@ -76,18 +76,18 @@ Radarr needs to write into VHS Time's media folder, and VHS Time needs to read y
 
 **In VHS Time's `.env`:**
 ```
-LIBRARY_PATH=/mnt/user/data/gladnas/data/media/movies     # the host folder Radarr calls /movies (your main library)
-RADARR_URL=http://192.168.0.81:7878          # optional: or type it into the app
+LIBRARY_PATH=/mnt/user/media/movies     # the host folder Radarr calls /movies (your main library)
+RADARR_URL=http://192.168.1.50:7878          # optional: or type it into the app
 RADARR_API_KEY=...                           # optional: Radarr > Settings > General > Security
 ```
 
-**In VHS Time's `docker-compose.yml`:** nothing to change. The line that mounts your library (read-only, at `/library`) is already on and uses `LIBRARY_PATH`:
+**In VHS Time's `docker-compose.yml`:** nothing to change. The line that mounts your library (read-only, at `/library`) is already there and uses `LIBRARY_PATH`:
 ```yaml
-      - ${LIBRARY_PATH}:/library:ro
+      - ${LIBRARY_PATH:-${DATA_PATH:-./data}/library}:/library:ro
 ```
-Make sure `LIBRARY_PATH` is your **real** library folder, and that it's set only once in `.env`. If the folder doesn't exist, Docker quietly creates an empty one and mounts that, and Settings then says your library isn't mounted. To check it, `docker exec <container> ls /library | head` should list your movies. (No library at all? Put a `#` in front of that line.)
+Make sure `LIBRARY_PATH` is your **real** library folder, and that it's set only once in `.env`. If the folder doesn't exist, Docker quietly creates an empty one and mounts that, and Settings then says your library isn't mounted. To check it, `docker exec <container> ls /library | head` should list your movies. (No library at all? Just leave `LIBRARY_PATH` out: an empty folder in the data folder is used, and Radarr downloads everything.)
 
-**Permissions:** VHS Time runs as `99:100` (nobody:users), the same as Radarr, and fixes its folders' ownership itself each time it starts. Just keep Radarr at PUID 99, PGID 100, UMASK 002 (the Unraid defaults).
+**Permissions:** VHS Time runs as `PUID:PGID` (`99:100`, nobody:users, by default: Unraid's, the same as Radarr there) and fixes its folders' ownership itself each time it starts. Give VHS Time and Radarr the **same** user and group, with UMASK 002, so both can manage the club's files. On other Linux systems that's usually `1000:1000` for both.
 
 Then recreate the VHS Time stack.
 

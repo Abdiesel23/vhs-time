@@ -1,0 +1,61 @@
+'use strict';
+// Getting a picked movie through Radarr, and testing the connection.
+const { radarrHealth } = require('../radarr');
+const { LIBRARY_DIR } = require('../config');
+const { HttpError, ah } = require('../web');
+
+module.exports = function registerRadarrRoutes(ctx) {
+  const { adminOnly, app, auth, checkRadarrHealth, fetcher, getMovie, libraryMounted, mediaWritable, ok, radarr } = ctx;
+
+  app.post(
+    '/api/movies/:id/fetch',
+    auth,
+    adminOnly,
+    ah(async (req, res) => {
+      const m = getMovie(req.params.id);
+      if (!m) throw new HttpError(404, 'Movie not found');
+      if (!radarr.enabled()) throw new HttpError(400, 'Radarr is switched off. Turn it on in Settings > Radarr.');
+      if (fetcher.isActive(m.id)) await fetcher.stop(m.id); // "search again" starts over cleanly
+      await fetcher.start(m.id);
+      ok(res);
+    }),
+  );
+
+  app.post(
+    '/api/movies/:id/fetch/stop',
+    auth,
+    adminOnly,
+    ah(async (req, res) => {
+      const m = getMovie(req.params.id);
+      if (!m) throw new HttpError(404, 'Movie not found');
+      await fetcher.stop(m.id);
+      ok(res);
+    }),
+  );
+
+  app.post(
+    '/api/admin/radarr/health',
+    auth,
+    adminOnly,
+    ah(async (req, res) => {
+      res.json(await checkRadarrHealth());
+    }),
+  );
+
+  app.post(
+    '/api/admin/radarr/test',
+    auth,
+    adminOnly,
+    ah(async (req, res) => {
+      const { url, apiKey } = req.body || {};
+      try {
+        if (url !== undefined || apiKey) radarr.save({ url, apiKey }); // the address and key typed in the form are kept, so Test works before Save
+        const out = { ...(await radarr.test()), library: { path: LIBRARY_DIR, mounted: libraryMounted() } };
+        out.health = await radarrHealth(radarr, { libraryMounted: libraryMounted(), mediaWritable: mediaWritable() });
+        res.json(out);
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }),
+  );
+};

@@ -1,0 +1,11 @@
+# Intel (Quick Sync) or AMD graphics: passes the GPU into the container.
+#
+# 1. Copy this file to docker-compose.override.yml, in the same folder as docker-compose.yml.
+#    Docker Compose reads that file automatically, and app updates never touch it (it isn't part of the app files).
+# 2. In .env set FFMPEG_HWACCEL=qsv (Intel) or FFMPEG_HWACCEL=vaapi (AMD).
+# 3. docker compose up -d
+# Settings > Status then says whether GPU encoding works. More in docs/gpu.md.
+services:
+  vhs-time:
+    devices:
+      - /dev/dri:/dev/dri

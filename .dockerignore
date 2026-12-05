@@ -9,3 +9,10 @@ screenshots
 Thumbs.db
 desktop.ini
 .DS_Store
+test
+docs
+.github
+CHANGELOG.md
+RADARR.md
+LICENSE
+*.md

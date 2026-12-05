@@ -1,19 +1,33 @@
 services:
-  movieclub:
+  vhs-time:
     build: .
-    pull_policy: build   # always build from the files in this folder (never tries to download an image)
-    container_name: movieclub
+    pull_policy: build # always build from the files in this folder (never tries to download an image)
+    container_name: ${CONTAINER_NAME:-vhs-time}
     restart: unless-stopped
-    runtime: nvidia      # NVIDIA GPU for video conversion (needs the Unraid "Nvidia Driver" plugin). Remove this line if there's no NVIDIA card.
+    # NVIDIA graphics card: set DOCKER_RUNTIME=nvidia and FFMPEG_HWACCEL=nvenc in .env. Left empty, Docker's normal runtime is used.
+    runtime: ${DOCKER_RUNTIME:-}
+    # Intel or AMD GPU: copy docker-compose.override.example.yml to docker-compose.override.yml (see docs/gpu.md).
+    healthcheck: # "healthy" in docker ps once the site answers and the database works
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     ports:
-      - "${PORT:-4545}:3000"
+      - '${PORT:-3000}:3000'
     environment:
-      PORT: "3000"   # port inside the container; the host port is set by PORT in .env above
+      PORT: '3000' # port inside the container; the host port is set by PORT in .env above
       # The app runs as this user and group: Unraid's nobody:users (99:100), like Radarr. On start it gives its data and
       # media folders to them automatically, so permissions sort themselves out. Don't add a "user:" line.
       PUID: ${PUID:-99}
       PGID: ${PGID:-100}
-      UMASK: ${UMASK:-002}   # new files are group-writable, so Radarr (same group) can manage them too
+      UMASK: ${UMASK:-002} # new files are group-writable, so Radarr (same group) can manage them too
       PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in your .env file (the address you open the site at, e.g. https://movies.example.com)}
       OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in your .env file (your Authentik application's OpenID Configuration Issuer)}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in your .env file}
@@ -22,10 +36,13 @@ services:
       OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-Authentik}
       SESSION_HOURS: ${SESSION_HOURS:-12}
       CLUB_INTERVAL_DAYS: ${CLUB_INTERVAL_DAYS:-14}
-      TMDB_API_KEY: ${TMDB_API_KEY:?Set TMDB_API_KEY in your .env file (free key from themoviedb.org)}
+      # Movie search: a free TMDB key (recommended) or OMDb key. Optional here: they can be added in Settings > Movie info instead.
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      OMDB_API_KEY: ${OMDB_API_KEY:-}
       CLUB_NAME: ${CLUB_NAME:-VHS Time}
       COOKIE_SECURE: ${COOKIE_SECURE:-}
       TRUST_PROXY: ${TRUST_PROXY:-false}
+      REAL_IP_HEADER: ${REAL_IP_HEADER:-} # e.g. x-real-ip (Nginx Proxy Manager) or cf-connecting-ip (Cloudflare); see docs/reverse-proxy.md
       SETTINGS_KEY: ${SETTINGS_KEY:-}
       # Email: set these in .env to keep the SMTP login out of the app (the Settings page then shows them read-only).
       SMTP_HOST: ${SMTP_HOST:-}
@@ -36,17 +53,19 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
       # Watch nights and cleanup
-      CLUB_TIMEZONE: ${CLUB_TIMEZONE:-America/New_York}   # for the suggested watch night (alternates Thu/Fri)
+      CLUB_TIMEZONE: ${CLUB_TIMEZONE:-UTC} # e.g. America/Chicago or Europe/London; for the suggested watch night (alternates Thu/Fri)
       WATCH_NIGHT_HOUR: ${WATCH_NIGHT_HOUR:-21}
-      AUTO_CLEANUP: ${AUTO_CLEANUP:-true}      # delete the files of older movies
-      KEEP_ROUNDS: ${KEEP_ROUNDS:-2}           # ...keeping this many rounds (current + last)
-      # Video preparation: converts files a browser can't play. FFMPEG_HWACCEL=nvenc (in .env) uses the NVIDIA GPU.
-      FFMPEG_HWACCEL: ${FFMPEG_HWACCEL:-nvenc}
+      AUTO_CLEANUP: ${AUTO_CLEANUP:-true} # delete the files of older movies
+      KEEP_ROUNDS: ${KEEP_ROUNDS:-2} # ...keeping this many rounds (current + last)
+      # Video preparation: converts files a browser can't play. none = CPU; nvenc = NVIDIA (with DOCKER_RUNTIME=nvidia);
+      # qsv = Intel Quick Sync, vaapi = AMD (both need /dev/dri passed in, see docs/gpu.md).
+      FFMPEG_HWACCEL: ${FFMPEG_HWACCEL:-none}
+      VAAPI_DEVICE: ${VAAPI_DEVICE:-/dev/dri/renderD128}
       FFMPEG_MAX_HEIGHT: ${FFMPEG_MAX_HEIGHT:-1080}
-      FFMPEG_CPU_THREADS: ${FFMPEG_CPU_THREADS:-6}   # CPU threads a conversion may use (only matters if the GPU can't do the work)
-      # NVIDIA GPU (goes with "runtime: nvidia" above)
+      FFMPEG_CPU_THREADS: ${FFMPEG_CPU_THREADS:-6} # CPU threads a conversion may use (only matters if the GPU can't do the work)
+      # NVIDIA GPU (only used with DOCKER_RUNTIME=nvidia; harmless otherwise)
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
-      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility,graphics   # graphics = Vulkan, for HDR / Dolby Vision tone mapping
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility,graphics # graphics = Vulkan, for HDR / Dolby Vision tone mapping
       # Discord (optional): the channel webhook and the invite link shown to members. Or set them in the app (Settings > Discord).
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       DISCORD_INVITE: ${DISCORD_INVITE:-}
@@ -59,8 +78,8 @@ services:
       OPENSUBTITLES_PASSWORD: ${OPENSUBTITLES_PASSWORD:-}
       LIBRARY_DIR: /library
     volumes:
-      - ${DATA_PATH:-./data}:/data      # database (users, votes, reviews, chat), settings and converted copies
-      - ${MEDIA_PATH:-./media}:/media   # the club's movie files (writable: old movies' files are deleted automatically)
-      # your main movie library, READ-ONLY, so movies you already have are copied instead of downloaded (Radarr).
-      # LIBRARY_PATH must be set in .env; without a library, put a # in front of this line.
-      - ${LIBRARY_PATH:?Set LIBRARY_PATH in your .env file (your movie library folder), or comment out the /library line in docker-compose.yml}:/library:ro
+      - ${DATA_PATH:-./data}:/data # database (users, votes, reviews, chat), settings and converted copies
+      - ${MEDIA_PATH:-./media}:/media # the club's movie files (writable: old movies' files are deleted automatically)
+      # Optional: your main movie library, READ-ONLY, so movies you already have are copied instead of downloaded (Radarr).
+      # Set LIBRARY_PATH in .env to use it; without it, an empty "library" folder inside the data folder stands in.
+      - ${LIBRARY_PATH:-${DATA_PATH:-./data}/library}:/library:ro

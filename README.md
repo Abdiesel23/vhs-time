@@ -9,15 +9,15 @@ A self-hosted movie club, themed like a neighborhood video-rental store. Every t
 <p align="center"><img src="screenshots/ready.jpg" alt="A round with its movie ready: watch nights, calendar invites, and watch with the group or solo"></p>
 <p align="center"><sub>A round with its movie ready: watch nights, calendar invites, and watch with the group or solo</sub></p>
 
-It runs as one Docker container (Node.js, SQLite, ffmpeg). Sign-in is done by Authentik.
+It runs as one Docker container (Node.js, SQLite, ffmpeg) on Unraid, Linux, a NAS or Windows. Sign-in goes through Authentik (or another OpenID Connect provider).
 
 *Screenshots use demo data.*
 
 **Contents**
 
 1. [How the pieces fit together](#how-the-pieces-fit-together)
-2. [Run it](#run-it)
-3. [Sign-in and members (Authentik)](#sign-in-and-members-authentik)
+2. [Quick start](#quick-start) and [setup guides](#setup-guides)
+3. [Sign-in and members](#sign-in-and-members)
 4. [How a round works](#how-a-round-works)
 5. [Getting the movie: Radarr or by hand](#getting-the-movie-radarr-or-by-hand)
 6. [Preparing the video (conversion)](#preparing-the-video-conversion)
@@ -27,6 +27,9 @@ It runs as one Docker container (Node.js, SQLite, ffmpeg). Sign-in is done by Au
 10. [Storage, cleanup, backups and permissions](#storage-cleanup-backups-and-permissions)
 11. [Configuration reference](#configuration-reference)
 12. [Security notes](#security-notes)
+13. [How the code is organized](#how-the-code-is-organized)
+
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -38,49 +41,90 @@ It runs as one Docker container (Node.js, SQLite, ffmpeg). Sign-in is done by Au
                                 ▼
                          VHS Time container
        ┌───────────────┬───────┴────────┬────────────────┬───────────────┐
-     TMDB            Radarr          ffmpeg           SQLite          SMTP / Discord
+  TMDB / OMDb        Radarr          ffmpeg           SQLite          SMTP / Discord
   (movie search,  (fetches the   (converts files   (members, votes,  (emails and
    posters)        picked movie)  for browsers)     reviews, chat)    channel posts)
 ```
 
-- **Authentik** decides who can open the club and tells the app who each person is.
-- **TMDB** provides movie search, posters, genres and runtimes (a free API key).
+- **Authentik** (or another OIDC provider) decides who can open the club and tells the app who each person is.
+- **TMDB** (or **OMDb**) provides movie search, posters, genres and runtimes (a free API key).
 - **Radarr** (optional) fetches the picked movie: copied from your library if you have it, otherwise downloaded.
-- **ffmpeg** turns whatever file arrives into something every browser can play, in several qualities, using an NVIDIA GPU if there is one.
+- **ffmpeg** turns whatever file arrives into something every browser can play, in several qualities, using an NVIDIA, Intel or AMD GPU if there is one.
 - **SQLite** keeps everything the club knows in one file in the data folder.
 - **Email, phone notifications and Discord** tell people when to vote, when it's their turn, and when the movie is ready.
 
 ---
 
-## Run it
+## Quick start
+
+You need Docker (with Compose), a domain with HTTPS in front of the app, and an OIDC provider such as Authentik for sign-in.
 
 ```bash
-cp .env.example .env        # fill in the Authentik settings and TMDB_API_KEY (see below)
-chmod 600 .env              # it holds passwords
+git clone https://github.com/<you>/vhs-time.git && cd vhs-time   # or unzip a release
+cp .env.example .env && chmod 600 .env                           # it will hold passwords
+```
+
+Fill in `.env`. Only these are required:
+
+```
+PUBLIC_URL=https://movies.example.com        # the address members open
+OIDC_ISSUER=https://auth.example.com/application/o/vhs-time/
+OIDC_CLIENT_ID=…
+OIDC_CLIENT_SECRET=…
+OIDC_ADMIN_GROUP=vhstime-admins               # members of this group are admins
+```
+
+Also set `PUID`/`PGID` to your own user on ordinary Linux (`id -u`, `id -g`, usually `1000`; the defaults `99`/`100` are Unraid's), `CLUB_TIMEZONE`, and `MEDIA_PATH` (a folder only for the club: old movies in it are deleted automatically). Then:
+
+```bash
 docker compose up -d --build
 ```
 
-Open your `PUBLIC_URL` and sign in. You need:
+Open your `PUBLIC_URL`, sign in, and go to **Settings**:
 
-- **Authentik** set up for the app (next section)
-- **A TMDB key**, which is free. Make an account at [themoviedb.org](https://www.themoviedb.org), go to Settings > API, and request a key for personal use. Either the "API Key" or the "API Read Access Token" works. The key stays on your server and is never sent to browsers.
-- **A media folder** for the club's movie files (`MEDIA_PATH`). Use a folder meant only for the club, because old movies' files in it are deleted automatically.
+1. **Movie info:** add a free TMDB key (recommended), or an OMDb key, or switch on Radarr. Members can't search for movies until one is set up. Details in [Movie search](#movie-search-tmdb-omdb-or-radarr).
+2. **Email** and **Radarr**, if you want them.
 
-**Updating:** `docker compose down`, replace the app files, then `docker compose up -d --build`. The database lives in the data folder, outside the app files, so members and history carry over. New database columns are added automatically on start.
+Everything else is optional and has a sensible default: a graphics card, your existing movie library (`LIBRARY_PATH`), Radarr, email, Discord, subtitles.
+
+### Setup guides
+
+| | |
+|---|---|
+| [docs/unraid.md](docs/unraid.md) | Unraid with Compose Manager |
+| [docs/linux.md](docs/linux.md) | Linux, a VPS, Raspberry Pi, Synology and other NAS boxes |
+| [docs/windows.md](docs/windows.md) | Windows with Docker Desktop (or without Docker) |
+| [docs/reverse-proxy.md](docs/reverse-proxy.md) | HTTPS with Caddy, Nginx Proxy Manager, Traefik or a Cloudflare Tunnel; visitor addresses; turning proxy buffering off |
+| [docs/authentication.md](docs/authentication.md) | Authentik and other OIDC providers; forward auth with NPM, Traefik or Cloudflare Access |
+| [docs/gpu.md](docs/gpu.md) | NVIDIA, Intel Quick Sync and AMD graphics for faster conversions |
+| [RADARR.md](RADARR.md) | Fetching picked movies automatically with Radarr |
+
+### Movie search: TMDB, OMDb or Radarr
+
+Set up in **Settings > Movie info** (keys can also go in `.env`). Keys stay on your server and are never sent to browsers. On **Automatic**, the first one that's set up is used, in this order:
+
+- **TMDB (recommended):** make an account at [themoviedb.org](https://www.themoviedb.org), go to Settings > API, and request a key for personal use. Either the "API Key" or the "API Read Access Token" works (`TMDB_API_KEY`). Members can search by title and browse popular movies in the round's genre.
+- **OMDb:** get a free key at [omdbapi.com](https://www.omdbapi.com/apikey.aspx) and click the link in their email to switch it on (`OMDB_API_KEY`). Search is by title only, and a free key allows 1,000 lookups a day.
+- **Radarr:** no key. If Radarr is switched on, its own movie search can be used. It's TMDB's data, but search is by title only (no browsing the genre), results come as one list, and search stops whenever Radarr is down.
+
+You can also pick one yourself under **Use**. The card shows which source is in use and whether it's **working** (checked when you open Settings and on **Save and test**). If the source in use stops working (can't be reached, key refused, busy), the next one that's set up answers searches instead. Admins see a **Fallback in effect** note in Settings, on the status card and above their search results, and it clears by itself once the first source works again. Movies picked through any source keep working if you switch later.
+
+### Updating
+
+1. **Download a backup** (Settings > Backup), just in case.
+2. `docker compose down`
+3. Replace the app files with the new release (or `git pull`). Keep `.env`, `data`, `media` and `docker-compose.override.yml`.
+4. `docker compose up -d --build`
+
+Everything about your own setup belongs in `.env` (and `docker-compose.override.yml`), so you never edit `docker-compose.yml`. New database columns are added automatically on start. Read [CHANGELOG.md](CHANGELOG.md) for anything a new version asks you to change.
 
 ---
 
-## Sign-in and members (Authentik)
+## Sign-in and members
 
-### Setting up Authentik
+### Setting up sign-in
 
-1. In Authentik, go to **Applications > Providers > Create** and choose **OAuth2/OpenID Provider**. Set the client type to **Confidential**. Under **Redirect URIs/Origins**, add exactly `https://your-site/auth/callback` (your `PUBLIC_URL` plus `/auth/callback`, strict matching).
-2. Keep the `openid`, `profile` and `email` scopes. `profile` is what carries the user's groups. Any signing key works.
-3. Create an **Application** that uses this provider. Control who can open the club with Authentik's usual policy and group bindings on that application.
-4. Create a group for admins (for example `movieclub-admins`) and put yourself in it.
-5. Put these in `.env`: `PUBLIC_URL`, `OIDC_ISSUER` (the provider page's "OpenID Configuration Issuer", like `https://auth.example.com/application/o/vhs-time/`), `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ADMIN_GROUP`.
-
-**The app container must be able to reach the `OIDC_ISSUER` address.** It swaps the login code with Authentik directly, server to server. If both run on one host and the container can't reach your public hostname, put them on the same Docker network, or use your proxy's hairpin or internal-DNS options.
+Members sign in through an OIDC provider; the app keeps its own member list from what it sends. The step-by-step Authentik setup, other providers, and putting a sign-in "front door" (forward auth) in front of the app with NPM, Traefik or Cloudflare are in [docs/authentication.md](docs/authentication.md). In short, `.env` needs `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ADMIN_GROUP`, and the provider's redirect URI is `https://your-site/auth/callback`.
 
 ### How I run it
 
@@ -94,6 +138,22 @@ I run Authentik both in front of the club and inside it:
 - **OIDC inside the app.** Past the front door, the app signs people in with the same Authentik over OIDC (the steps above). It takes one click ("Click to continue"), since they're already logged in to Authentik, and it's how the app learns who each person is. The first time someone comes through, the app creates their member record (username, email, admin or not) in its own database. Their votes, picks, reviews and settings are tied to that record.
 
 So Authentik decides *who gets in*, and OIDC lets the app *know who they are* and keep a member list. If you use forward auth too, leave `/cast/` outside it (see [Casting](#cast-to-tv-solo-only)) so TVs can play cast links.
+
+I run this same public copy on Unraid (Compose Manager), with an NVIDIA card. Everything specific to my server lives in my `.env`, never in the app files, so updating is just replacing the files:
+
+```
+CONTAINER_NAME=…           # my own container name
+PORT=…                     # the port Nginx Proxy Manager forwards to
+CLUB_TIMEZONE=America/New_York
+DOCKER_RUNTIME=nvidia      # NVIDIA card (Unraid "Nvidia Driver" plugin)
+FFMPEG_HWACCEL=nvenc
+DATA_PATH=…  MEDIA_PATH=…  LIBRARY_PATH=…
+OIDC_ADMIN_GROUP=…         # my Authentik admin group
+TRUST_PROXY=true           # behind NPM…
+REAL_IP_HEADER=x-real-ip   # …and Cloudflare's orange cloud (NPM checks Cloudflare's header and fills this in)
+```
+
+The NPM side (forward auth, the `/cast/` exception, `proxy_buffering off`) is the [NPM with Authentik](docs/reverse-proxy.md#npm-with-authentik-in-front-forward-auth) example.
 
 <p align="center"><img src="screenshots/install-first.jpg" alt="On a phone: install to the home screen first" width="300">&nbsp;&nbsp;<img src="screenshots/welcome.jpg" alt="Then: how the club works" width="520"></p>
 <p align="center"><sub>A new member's first visit: install to the home screen (phones), then how the club works, then their settings</sub></p>
@@ -127,7 +187,7 @@ So Authentik decides *who gets in*, and OIDC lets the app *know who they are* an
 
 A round is one movie. Every step runs on its own clock, so the club keeps moving even if nobody touches the admin pages.
 
-1. **Genre vote.** Everyone votes for a genre from the TMDB list (Comedy, Horror, Science Fiction…).
+1. **Genre vote.** Everyone votes for a genre from a fixed list (Comedy, Horror, Science Fiction…).
    - **When it closes:** voting closes as soon as everyone *in the pick rotation* has voted, or after **48 hours**, whichever comes first.
    - **Who can vote:** members out of the rotation can vote too, but the club doesn't wait for them.
    - **The result:** most votes wins. A tie is settled at random, and if nobody voted the genre is random.
@@ -136,7 +196,7 @@ A round is one movie. Every step runs on its own clock, so the club keeps moving
 <p align="center"><img src="screenshots/vote.jpg" alt="Step 1: the genre vote, with the time left and who still has to vote"></p>
 <p align="center"><sub>Step 1: the genre vote, with the time left and who still has to vote</sub></p>
 
-2. **Pick.** The first member in line (in the rotation, not on a break, and not skipped this round) searches TMDB and picks a movie in the genre.
+2. **Pick.** The first member in line (in the rotation, not on a break, and not skipped this round) searches for a movie in the genre (TMDB, or OMDb) and picks one.
    - **Time limit:** they have **48 hours**. They're told at once and reminded 24 hours before the deadline.
    - **Skipping:** **Skip my turn**, or running out of time, passes the pick to the next person. The skipper *keeps their place* for next round.
    - **No repeats:** movies the club has already watched can't be picked again.
@@ -165,13 +225,13 @@ All the time limits can be changed in **Settings > Time limits**. Setting one to
 
 ## Getting the movie: Radarr or by hand
 
-Any movie on TMDB can be picked, so the file has to come from somewhere. There are two ways.
+Any movie can be picked, so the file has to come from somewhere. There are two ways.
 
 ### Automatically with Radarr (optional)
 
 Switch it on in **Settings > Radarr**. When a movie is picked:
 
-1. **Already in your library?** If the movie is in your main library (`LIBRARY_PATH`, mounted read-only), it's **copied** into the club's media folder in any quality, then converted. Your library copy is never touched.
+1. **Already in your library?** If the movie is in your main library (`LIBRARY_PATH`, mounted read-only), it's **copied** into the club's media folder in any quality, then converted. Your library copy is never touched. When picking, movies Radarr already has a file for get a small **In library · ready sooner** tag in the search results.
 2. **Not there?** The app **adds the movie to Radarr** with the club's own root folder (the VHS Time media folder) and a quality profile made for the club. That profile wants 1080p first, takes 4K if that's all there is, and allows nothing over **16 GB**, so huge Blu-ray rips never download. If the first profile finds nothing, an optional fallback profile is tried.
 3. **Downloading.** Radarr and your downloader do the work. The round page shows the progress bar, updated every 15 seconds.
 4. **Imported.** When Radarr imports the file into the club folder, the app picks it up and converts it. It can then delete the original once the converted copy is made, and remove the movie from Radarr, so Radarr doesn't keep or re-download it.
@@ -219,12 +279,7 @@ These limits keep streams small enough for many viewers at once. Each viewer use
 
 **Quality levels (on by default).** Next to the main 1080p version, each movie is also made in **720p (about 3 Mbps)** and **480p (about 1.4 Mbps)**. All three are cut into matching chunks of about 6 seconds (HLS), so the player can switch between them mid-movie without a hiccup. This makes preparing take roughly 30–60% longer and uses more disk space. Nothing extra runs while people watch. You can turn it off in Settings.
 
-**GPU.** With an NVIDIA card (`FFMPEG_HWACCEL=nvenc`, `runtime: nvidia` in the compose file, the "Nvidia Driver" plugin on Unraid), encoding runs on the GPU.
-
-- **HDR and Dolby Vision** are tone-mapped to normal (SDR) video with libplacebo on the GPU. That needs `graphics` in `NVIDIA_DRIVER_CAPABILITIES`.
-- **If the GPU fails,** the app falls back to the CPU (`FFMPEG_CPU_THREADS`).
-- **Dolby Vision profile 5** files can only be converted on the GPU. If that fails, they stop with a message rather than producing a purple-and-green copy.
-- **To check the GPU:** run `docker exec movieclub ffmpeg -hide_banner -encoders | grep nvenc`, and watch `nvidia-smi` during a conversion.
+**GPU.** Out of the box, videos are converted on the CPU. An **NVIDIA**, **Intel (Quick Sync)** or **AMD** graphics card makes it several times faster: see [docs/gpu.md](docs/gpu.md). If the GPU fails on a file, that file is converted on the CPU instead. HDR and Dolby Vision are tone-mapped to normal video (on the card with NVIDIA, on the CPU otherwise).
 
 Embedded text subtitles are extracted automatically. Picture-based Blu-ray subtitles aren't supported. One file is prepared at a time, with a progress bar on the round page. **Library > Prepare again** redoes a file, for example after changing the limits.
 
@@ -286,21 +341,7 @@ Casting is always solo, and the phone or computer becomes the remote. TVs always
 
 **Why this is "insecure-ish":** a cast link works like a ticket, not a login. Anyone who gets hold of a live link can stream that one movie until the link expires or is revoked, with no Authentik check, for example if it's copied from a TV's history or forwarded. They can't reach anything else in the club: no other movies, no member data, no chat. The short expiry, the address limit and the revoke button keep the risk small. It is still a deliberate hole in the front door, so if you don't need casting, don't add the proxy rule and casting simply won't work.
 
-**The Nginx Proxy Manager rule.** Only `/cast/` skips Authentik. In the proxy host's **Advanced** tab, add this next to the Authentik lines, outside the `location /` block:
-
-```nginx
-location ^~ /cast/ {
-    proxy_pass $forward_scheme://$server:$port;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_http_version 1.1;
-    proxy_buffering off;
-}
-```
-
-To check it, `curl -I https://your-site/cast/test/master.m3u8` should get a **404** from the app (not a redirect to Authentik), and `curl -I https://your-site/` should still redirect to Authentik. Set `TRUST_PROXY=true` so the app sees the TV's real address. Admins can also use **Test TV links** in Settings.
+**The proxy rule.** With a sign-in front door (forward auth), only `/cast/` may skip it. Ready-made rules for Nginx Proxy Manager, Traefik and Cloudflare Access are in [docs/reverse-proxy.md](docs/reverse-proxy.md#cast-links-and-forward-auth). To check it, `curl -I https://your-site/cast/test/master.m3u8` should get a **404** from the app (not a redirect to the sign-in page), or use **Test TV links** in Settings. Without a front door, nothing extra is needed.
 
 ### Subtitles
 
@@ -445,13 +486,15 @@ Nobody is pinged by default, but you can turn on `@here` for "voting is open" an
 <p align="center"><sub>Streams (admin): live bandwidth, a 30-minute chart and every stream</sub></p>
 
 - **Settings:**
-  - a status card: disk space, conversions and the GPU, email, the last cleanup, the TMDB key, and Radarr's health
+  - a status card: disk space, conversions and the GPU, email, the last cleanup, movie search (TMDB or OMDb), and Radarr's health
+  - movie info (the TMDB or OMDb key)
   - time limits
   - which events send emails and notifications
   - video quality
   - email
   - Discord
   - Radarr
+  - subtitles (OpenSubtitles)
   - cast links
 
 - **Round controls** on the current round page: close voting early, run the vote again, change whose turn it is, and finish the round early.
@@ -469,7 +512,7 @@ Nobody is pinged by default, but you can turn on `@here` for "voting is open" an
 |---|---|---|
 | `/data` | `DATA_PATH` | the database (`club.db` plus `-wal`/`-shm`), the settings key, converted copies (`converted/`) |
 | `/media` | `MEDIA_PATH` | the club's movie files (writable) |
-| `/library` | `LIBRARY_PATH` | your main movie library, **read-only**, only for Radarr copies |
+| `/library` | `LIBRARY_PATH` | your main movie library, **read-only**, only for Radarr copies (without `LIBRARY_PATH`, an empty `library` folder inside the data folder) |
 
 **Automatic cleanup.** To save space, the app deletes older movies' files:
 
@@ -479,15 +522,24 @@ Nobody is pinged by default, but you can turn on `@here` for "voting is open" an
 
 It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). The movie stays in History with its reviews. Cleanup runs when a round ends, when a new movie is ready, every six hours, and at start. It only ever deletes files that were attached to a club movie, and only inside the media and data folders. Set `AUTO_CLEANUP=false` to turn it off.
 
-**Backups.** Everything the club knows is in the data folder. Stop the stack and copy it:
+**Backups.** Everything the club knows is in the data folder.
 
-```bash
-docker compose down && tar czf club-data.tgz -C /mnt/user/appdata/vhs1 data && docker compose up -d
-```
+- **From the app:** **Settings > Backup > Download backup** gives one `.zip` with the database (members, rounds, votes, reviews, chat, settings), the key that unlocks the passwords saved in Settings, and the push notification keys. It's made while the app keeps running, and `RESTORE.txt` inside explains how to put it back. Keep it private: it can unlock the saved passwords.
+- **By hand:** stop the app and copy the whole data folder, hidden files included:
+
+  ```bash
+  docker compose down
+  tar czf vhs-time-backup.tgz -C /mnt/user/appdata/vhs-time data    # the folder that holds your data folder, then its name
+  docker compose up -d
+  ```
+
+  The converted copies (`converted/`) can be left out: they're made again from the movie files.
+
+**Restoring** (on a fresh install, or after starting over): stop the app, delete `club.db`, `club.db-wal` and `club.db-shm` from the data folder, copy in `club.db`, `.settings.key` and `.vapid.json` from the backup, and start it. The app fixes file owners and updates the database by itself. If you use `SETTINGS_KEY` in `.env`, keep the same value.
 
 **Starting over.** Stop the stack, delete everything in the data folder (including the hidden `.settings.key` and `.vapid.json`), and start it again. Members then turn notifications on again from My settings. With a folder on the host, `docker compose down -v` does *not* wipe it.
 
-**Permissions.** The app runs as **99:100** (Unraid's nobody:users, `PUID`/`PGID`), the same as Radarr and most Unraid apps.
+**Permissions.** The app runs as `PUID`:`PGID`, by default **99:100**, which is Unraid's nobody:users (the same as Radarr and most Unraid apps). **On other Linux systems, set these to your own user** (`id -u` and `id -g`, usually **1000:1000**; on Synology often 1026:100), so you can manage the files the app creates. On Windows they don't matter.
 
 - **On every start,** it briefly runs as root to give its data, media and converted folders to that user, then switches to that user. No `chmod` is ever needed.
 - **New files are group-writable** (`UMASK=002`), so Radarr can manage them too.
@@ -507,24 +559,29 @@ Set these in `.env` (see `.env.example`). Many of the app's settings can also be
 | `OIDC_ADMIN_GROUP` | *(required)* | Authentik group whose members are admins |
 | `OIDC_PROVIDER_NAME` | `Authentik` | Name shown on the sign-in button |
 | `SESSION_HOURS` | `12` | Hours before the app re-checks with Authentik |
-| `TMDB_API_KEY` | *(required)* | TMDB API key or read-access token |
+| `TMDB_API_KEY` | *(empty)* | TMDB API key or read-access token (or add it in Settings > Movie info) |
+| `OMDB_API_KEY` | *(empty)* | OMDb key, used when there's no TMDB key (or add it in Settings > Movie info) |
 | `CLUB_NAME` | `VHS Time` | Name shown in the app, emails and posts |
 | `CLUB_INTERVAL_DAYS` | `14` | Days a round lasts after the pick |
-| `CLUB_TIMEZONE` | `America/New_York` | Time zone for watch nights |
+| `CLUB_TIMEZONE` | `UTC` | Time zone for watch nights, e.g. `America/Chicago` |
 | `WATCH_NIGHT_HOUR` | `21` | Hour of the suggested watch night (9 PM) |
-| `PORT` | `4545` | Host port |
+| `PORT` | `3000` | Host port |
+| `CONTAINER_NAME` | `vhs-time` | Name of the container |
 | `DATA_PATH` | `./data` | Host folder for the database, settings and converted copies |
 | `MEDIA_PATH` | `./media` | Host folder for the club's movie files |
-| `LIBRARY_PATH` | *(required by the compose file)* | Your main movie library, read-only (or comment out the `/library` line) |
-| `PUID`, `PGID`, `UMASK` | `99`, `100`, `002` | User, group and file mode the app runs with |
-| `TRUST_PROXY` | `false` | `true` behind a reverse proxy (trusts one hop), or the number of proxy hops. Behind Cloudflare, the visitor's real address comes from Cloudflare's header. Settings > Status > **Visitor addresses** shows whether it's working |
+| `LIBRARY_PATH` | *(empty library folder in the data folder)* | Your main movie library, read-only, for Radarr copies |
+| `PUID`, `PGID`, `UMASK` | `99`, `100`, `002` | User, group and file mode the app runs with. `99:100` is Unraid's; use your own (usually `1000:1000`) on other Linux |
+| `TRUST_PROXY` | `false` | `true` behind a reverse proxy (trusts one hop), or the number of proxy hops. Settings > Status > **Visitor addresses** shows whether it's working |
+| `REAL_IP_HEADER` | *(empty)* | A header your proxy fills with the visitor's address: `x-real-ip` for Nginx Proxy Manager, `cf-connecting-ip` for a Cloudflare Tunnel straight to the app. See [docs/reverse-proxy.md](docs/reverse-proxy.md) |
 | `COOKIE_SECURE` | *(auto)* | On automatically when `PUBLIC_URL` is https |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME`, `SMTP_SECURE` | *(empty)* | Email login; if set, the app's email settings are read-only |
 | `SETTINGS_KEY` | *(random file)* | Your own key for encrypting saved passwords |
 | `DISCORD_WEBHOOK_URL`, `DISCORD_INVITE` | *(empty)* | Discord channel webhook and invite link |
 | `RADARR_URL`, `RADARR_API_KEY` | *(empty)* | Radarr address and API key (or set them in the app) |
 | `OPENSUBTITLES_API_KEY`, `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` | *(empty)* | OpenSubtitles login for finding subtitles (or set it in the app, Settings > Subtitles) |
-| `FFMPEG_HWACCEL` | `nvenc` | `nvenc` for an NVIDIA GPU, `none` for CPU only |
+| `DOCKER_RUNTIME` | *(empty)* | `nvidia` to give the container an NVIDIA GPU |
+| `FFMPEG_HWACCEL` | `none` | `none` (CPU), `nvenc` (NVIDIA, with `DOCKER_RUNTIME=nvidia`), `qsv` (Intel Quick Sync) or `vaapi` (AMD). See [docs/gpu.md](docs/gpu.md) |
+| `VAAPI_DEVICE` | `/dev/dri/renderD128` | Which Intel/AMD GPU to use, if there's more than one |
 | `FFMPEG_MAX_HEIGHT` | `1080` | Starting size limit for converted video |
 | `FFMPEG_CPU_THREADS` | `6` | CPU threads a conversion may use |
 | `AUTO_CLEANUP`, `KEEP_ROUNDS` | `true`, `2` | Delete older movies' files, keeping this many rounds |
@@ -537,17 +594,69 @@ docker run --rm -v "$PWD":/app -w /app node:22 npm install --package-lock-only -
 
 The Dockerfile uses the lock file automatically when it's there. Every few months, refresh it to pick up fixes (the same command with `npm update --package-lock-only`), rebuild, and check the app.
 
-**Without Docker:** run `npm install`, then `node server.js` with the variables set (Node 20+, plus ffmpeg on the PATH).
+**Without Docker:** see the end of [docs/windows.md](docs/windows.md) (the same steps work on Linux and macOS).
 
 ---
 
 ## Security notes
 
-- **Use HTTPS.** Run it behind a reverse proxy or a tunnel, never exposed directly over plain HTTP. Forward WebSocket traffic too, which group watch and chat need. Caddy and Traefik do this automatically; for nginx, add the `Upgrade`/`Connection` headers. Then set `TRUST_PROXY=true`.
-- **Only let in people you trust.** Members can stream any movie the club has on disk.
-- **Cast links are the one way in without Authentik.** See [Cast to TV](#cast-to-tv-solo-only) for how they're limited. Skip the proxy rule if you don't need casting.
+- **Use HTTPS.** Run it behind a reverse proxy or a tunnel, never exposed directly over plain HTTP. Forward WebSocket traffic too, which group watch and chat need. Then set `TRUST_PROXY=true` (and `REAL_IP_HEADER` where it applies). See [docs/reverse-proxy.md](docs/reverse-proxy.md).
+- **Backups hold secrets.** A backup from Settings includes the key that unlocks the passwords saved in the app. Store it like a password.
+- **Only let in people you trust.** Members can stream any movie the club has picked that's still on disk.
+- **Admin pages are checked on the server.** Every admin action and setting is refused for members (the admin screens are only hidden in the browser for tidiness), passwords and API keys saved in Settings are never sent back to the browser, even to admins, and members don't see other members' email addresses.
+- **Other websites can't act for your members.** Changes are only accepted from the club's own pages (the browser's Origin header), so set `PUBLIC_URL` to the exact address people use.
+- **Cast links are the one way past a sign-in front door.** See [Cast to TV](#cast-to-tv-solo-only) for how they're limited. Skip the proxy exception if you don't need casting.
 - **Keep secrets in `.env` with `chmod 600 .env`.** Passwords saved in the app are stored encrypted.
+- **ffmpeg never sees the secrets.** Video preparation runs ffmpeg without the app's passwords and keys in its environment.
 - **Notifications** are end-to-end encrypted to each device, and the app only sends them to the browser makers' push services.
 - **Bandwidth.** Each viewer streams one quality level at a time (about 1.4–6 Mbps), so plan for roughly one stream's bitrate of upload per viewer.
 
-Movie data and images come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB.
+---
+
+## How the code is organized
+
+A Node.js server and a single-page web app, written as plain JavaScript (CommonJS on the server, ES modules in the browser). There's no build step: the files in the repository are the files that run.
+
+```
+entry.js            container start-up: fixes folder ownership as root, then runs the app as PUID:PGID
+server.js           the club itself: rounds, timers, page state, and wiring everything together
+src/
+  config.js         every setting read from .env
+  web.js            request helpers: errors, rate limits, cookies, the visitor's address
+  db.js             the SQLite database: tables, and new columns on update
+  settings.js       settings saved from the admin page (passwords and keys encrypted)
+  tool-env.js       the environment ffmpeg runs with: the app's, minus passwords and keys
+  oidc.js, members.js                sign-in with the OIDC provider, and turning a sign-in into a member
+  movieinfo.js, tmdb.js, omdb.js     movie search: TMDB, OMDb or Radarr, with the automatic fallback
+  radarr.js, fetcher.js              talking to Radarr, and getting a picked movie's file through it
+  transcode.js      video preparation with ffmpeg: CPU, NVIDIA, Intel and AMD
+  subtitles.js      OpenSubtitles search, download and automatic picks
+  notify.js, push.js, discord.js     email, phone notifications (Web Push) and Discord
+  schedule.js       watch night times and calendar files
+  backup.js         the backup .zip from Settings
+  stream-meter.js   bandwidth per stream, for the Streams page
+  realtime.js       live connections: chat, group-watch sync, reactions, who's online
+  routes/           the HTTP routes, one file per area (rounds, search, library, admin, cast, ...)
+public/
+  index.html, style.css, sw.js       the page, its styles, and the service worker
+  js/main.js        starts the page; js/*.js are its parts (home, watch, cast, settings, ...)
+test/               tests (npm test); test/helpers/harness.js runs the real server with stand-ins
+docs/               setup guides
+```
+
+### Working on it
+
+```bash
+npm install          # also installs ESLint and Prettier
+npm test             # the test suite (needs ffmpeg on the PATH)
+npm run lint         # ESLint
+npm run format       # Prettier (npm run format:check only checks)
+```
+
+The same three checks run on GitHub for every push and pull request (`.github/workflows/ci.yml`). The tests need no database or other services: the harness loads the real server with stand-ins for Express, Socket.IO, SQLite and email.
+
+---
+
+Movie data and images come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB. Clubs using an OMDb key get movie data from [OMDb](https://www.omdbapi.com).
+
+VHS Time is free and open source under the [MIT License](LICENSE).

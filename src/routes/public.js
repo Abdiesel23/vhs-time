@@ -1,0 +1,29 @@
+'use strict';
+// Health check (for Docker) and the settings the sign-in page needs.
+const db = require('../db');
+const { AUTO_CLEANUP, CLUB_NAME, INTERVAL_DAYS, KEEP_ROUNDS, PROVIDER_NAME, REACTIONS } = require('../config');
+
+module.exports = function registerPublicRoutes(ctx) {
+  const { app, notifier } = ctx;
+
+  // Health check for Docker (compose healthcheck / Dockerfile HEALTHCHECK): the app answers and its database works.
+  app.get('/healthz', (req, res) => {
+    try {
+      db.prepare('SELECT 1').get();
+      res.send('ok');
+    } catch (e) {
+      res.status(503).send('database error');
+    }
+  });
+
+  app.get('/api/config', (req, res) =>
+    res.json({
+      clubName: CLUB_NAME,
+      reactions: REACTIONS,
+      intervalDays: INTERVAL_DAYS,
+      authName: PROVIDER_NAME,
+      voteHours: notifier.timing().voteHours,
+      keepRounds: AUTO_CLEANUP ? KEEP_ROUNDS : 0,
+    }),
+  );
+};

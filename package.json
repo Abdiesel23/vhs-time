@@ -1,14 +1,19 @@
 {
   "name": "vhs-time",
-  "version": "1.0.0",
+  "version": "1.2.1",
   "description": "VHS Time (Vote on genres, Handpick movies, Stream): a self-hosted movie club with genre voting, rotating picks, watch-together, reviews.",
-  "main": "server.js",
+  "license": "MIT",
   "private": true,
+  "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "better-sqlite3": "^11.5.0",
@@ -16,5 +21,9 @@
     "nodemailer": "^6.9.16",
     "socket.io": "^4.8.0",
     "hls.js": "^1.5.0"
+  },
+  "devDependencies": {
+    "eslint": "^10.0.0",
+    "prettier": "^3.6.0"
   }
 }
