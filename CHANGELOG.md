@@ -6,6 +6,182 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.6.2 (2026-12-05)
+
+Visual tidy-up: the app's font is now bundled, and a few colors that should have matched now do.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+- Installed phones may keep the old styles until the app is reopened once.
+
+### Changed
+
+- **The Inter font is bundled with the app** (`public/fonts`, Latin letters, about 35 KB per weight, only the weights a page uses are downloaded). Before, the styles asked for Inter but never supplied it, so most phones and PCs showed their own system font. Now the app looks the same everywhere. It's served by your server like everything else, never from Google Fonts, and browsers keep it for 30 days. The VHS tape logo keeps its own blocky label lettering.
+- **Matching colors.** The warning amber is one named color (`--warn`), the Settings status dot uses the app's green, the Radarr problems box uses the app's red, green badges use the app's green, and the empty rating stars use one named color. A few faint tints that were slightly off from their main colors now match them.
+- **The phone's status-bar color** now matches the app background exactly, and the offline page uses the app's text color.
+- **README screenshots** of Members and Settings are up to date.
+
+---
+
+## 1.6.1 (2026-12-05)
+
+A small privacy tweak to casting.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Security
+
+- **Google's Cast script is fetched with `referrerpolicy="no-referrer"`,** so Google isn't told your club's address when Chrome or Edge loads the Cast button. The app's `Referrer-Policy: same-origin` header already kept it out; this keeps it out even if a reverse proxy rewrites or drops that header.
+
+---
+
+## 1.6.0 (2026-12-05)
+
+Members can leave the club themselves, and every email links to the settings that turn it off.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `docker-compose.yml`, the Dockerfile and the database are unchanged.
+- **Optional:** to also delete a leaving member's Authentik account, set up an unenrollment flow and add `LEAVE_URL` to `.env` (README "Letting members leave"). Without it, leaving just removes them from the club.
+
+### Added
+
+- **Leave the club,** in My settings (not for admins). Confirmed by typing "leave", it does the same as an admin's **Remove**: their reviews, votes, saved spots, devices and viewing history are deleted, their chat stays without a name, and the turn moves on if it was theirs. They're signed out and told they can sign in again to rejoin.
+- **`LEAVE_URL`:** where to send a member after they leave, to delete their sign-in account too (e.g. an Authentik unenrollment flow), so signing up again later works from scratch. The app never holds an Authentik admin token; Authentik deletes the account itself.
+- **"Turn off these emails" at the end of every email,** linking to My settings (or, for admin emails, to the admin email choices in Settings), plus a `List-Unsubscribe` header so mail apps can show their own Unsubscribe link to the same page. `#/me` now opens My settings directly.
+- **An Authentik section in the README:** who can get in, admins, new members, removing someone, and setting up the leave flow step by step.
+
+### Changed
+
+- **Removing a member** also deletes their Streams page history for the current round.
+
+---
+
+## 1.5.0 (2026-12-05)
+
+More privacy: members' browsers only talk to your server, and old chat and viewing spots are deleted.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database layout are unchanged.
+- A `posters` folder appears in the data folder (copies of movie posters; safe to delete, they're fetched again).
+- On the first start, chat from before last round and saved spots in movies whose files are gone are deleted.
+- If a reverse proxy or Cloudflare caches pages, nothing changes for it: posters now come from `/img/poster` on your own address.
+
+### Security
+
+- **Posters come through the app.** Every poster (rounds, history, library and search results) used to load straight from TMDB's or Amazon's image servers, showing them each member's address and when they browsed. The server now fetches each poster once (only from TMDB, OMDb and Radarr's known image hosts, so it can't be used to reach anywhere else) and keeps a copy; copies unused for 30 days are deleted, with a 300 MB cap.
+- **The pages may no longer load images from anywhere else** (the Content Security Policy now allows only the club's own address).
+- **A Permissions-Policy header** tells browsers the club never uses the camera, microphone, location, motion sensors, USB, Bluetooth, payments, screen capture or ad-interest tracking, so a page can't even ask.
+
+### Changed
+
+- **Chat is deleted after last round.** Only the current and last round's rooms show chat, so older chat is now deleted (hourly, and when a round ends) instead of being kept forever.
+- **Saved spots are deleted with the movie's files.** Where each member stopped in a movie is deleted once its files are cleaned up, instead of building up a viewing log.
+
+---
+
+## 1.4.1 (2026-12-05)
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml` and the Dockerfile are unchanged.
+- On the first start, the addresses older versions saved for TV links are wiped from the database.
+
+### Security
+
+- **IP addresses are no longer saved or shown anywhere.**
+  - **TV links** used to save the addresses that played them (to switch a link off after 2 places). Places are now counted in memory with a tag that can't be turned back into an address, and the saved addresses are wiped. After a restart the count starts again.
+  - **The Streams page** no longer receives viewers' addresses (they were in the data sent to the page, though not shown). The live view tells devices apart with the same kind of tag.
+  - **Settings > Status > Visitor addresses** says what kind of address the app sees (public, private network, or Cloudflare) instead of showing the address.
+- **Checked: nothing is kept as members type.** The only keyboard handlers close a menu (Escape) and resize the player (arrow keys). Text is sent when a member presses Send or Save, except movie search (0.4 seconds after typing stops), which isn't saved or logged. A new test (`test/privacy.test.js`) scans the whole database and the admin pages for addresses, and the page code for anything that keeps what's typed.
+
+---
+
+## 1.4.0 (2026-12-05)
+
+The Streams page keeps a history: data sent per day for the last 30 days, and who has streamed this round's movie. Both survive restarts.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml` and the Dockerfile are unchanged.
+- **The database gains two small tables** (`stream_days` and `stream_sessions`) and one column (`weeks.ready_at`), added automatically on start. The history starts filling from the first stream after the update; earlier viewing wasn't recorded, so the 30-day chart begins empty. The current round's "ready since" date falls back to when the movie was picked until the next round.
+
+### Added
+
+- **Data sent per day, last 30 days:** a bar a day with date and weekday labels, month markers, the amount on the busiest days, and a tap or hover readout of any day (total and busiest minute). The tiles show the 30-day total and the busiest minute in place of "since the app started".
+- **This round:** for the current movie, one line per member (and per TV link) with their device, time spent streaming, data sent and when they were last seen, a "Live" badge for anyone watching now, a list of who hasn't streamed it yet (with breaks noted), and a line for anything else streamed this round (like last round's movie).
+- **Saved once a minute and on shut-down,** so a restart loses at most a minute, and a viewer streaming through a restart stays one session. Viewers' addresses are never saved (only a hash to tell sessions apart).
+- **Cleared by the hourly clean-up:** days older than 30, and sessions from earlier rounds (with a cap of 2,000 sessions as a safeguard).
+
+### Changed
+
+- The per-stream table with 10-minute sparklines is replaced by the round's table. The 30-minute live chart stays.
+- The "busiest" figure is a minute's average, so a reverse proxy reading ahead in a short burst no longer counts as the busiest moment.
+
+---
+
+## 1.3.2 (2026-12-05)
+
+A review release: a full read of the code, members simulated doing odd and hostile things, and the README checked against the app.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Fixed
+
+- **Movies wrongly shown as "Already watched" in search.** Any movie in the database counted, including ones the club never picked (such as movies added to the Library by hand in older versions), and their Pick button was hidden. Only movies the club actually picked count now.
+- **A movie could stay on "Checking the file..." forever** if its file disappeared while the app was stopped. After a restart it's now marked as failed, with a note to attach the file again.
+- **Impossible return dates for a break** (like month 13, or 31 February) were accepted and quietly became a different date. They're refused now.
+- **Email addresses over 254 characters** (longer than any real address) were accepted.
+- The "voting is open" email read oddly when voting has no time limit.
+
+### Changed
+
+- **README brought up to date:** sign-in wording covers any provider (not just Authentik), breaks also pause notifications, the status card and Settings lists match the app, and the update steps say to remove old app files first.
+- **More tests:** members doing odd or hostile things (wrong turns, bad input, double clicks, guessed links, removed members, breaks), and everything that runs on the clock (rounds ending, breaks ending, the vote closing, reminders and turns timing out), run on demand.
+- **A club simulation** (`test/simulation.test.js`): a club lives through many rounds with members and admins doing random things (skipping, timing out, breaks, joining, being removed mid-turn, changing picks mid-conversion), checking after every step that the round rules, file cleanup and who gets emailed all hold. `SIM_CYCLES=60 SIM_SEED=7 npm test` runs a longer one. It passed 1,800 rounds across 30 seeds, and catches deliberately planted bugs.
+- **Live connection tests** (`test/realtime.test.js`): thirty viewers joining, switching between group and solo, playing, seeking, chatting and leaving at random, checking that solo viewers never move the group, an empty group pauses, and chat stays in its room.
+
+---
+
+## 1.3.1 (2026-12-04)
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged. Open tabs need a reload.
+
+### Changed
+
+- **Notify members: every name says "notifications on" or "notifications off".** Members with more than one device show how many ("notifications on, 2 devices"). A member with one device used to show nothing at all.
+- **A break turns notifications off until it ends:** "notifications off until Sun, Dec 20" (or "notifications off, on a break" when it has no end date). Members on a break can't be picked one by one any more either; before, only "Everyone" skipped them.
+
+---
+
+## 1.3.0 (2026-12-04)
+
+Sign-in with **Authelia** or **Pocket ID**, with step-by-step guides.
+
+### Upgrade notes
+
+- **Nothing to change.** With Authentik, sign-in works exactly as before (the app asks for the same scopes). Replace the app files and Compose Down / Compose Up as usual. `.env`, the Dockerfile and the database are unchanged; `docker-compose.yml` only has reworded messages.
+
+### Added
+
+- **Guides for Authelia and Pocket ID** in `docs/authentication.md`, and a table of providers in the README's sign-in section: the client settings, admin groups, how to limit who can join, and the five `.env` lines for each.
+- **The `groups` scope is asked for automatically** when the provider offers it (Authelia and Pocket ID only send groups, and so admins, with it). Authentik doesn't list it and isn't affected.
+- **`OIDC_SCOPES`** is now documented, for providers that need other scopes.
+
+### Changed
+
+- **Clearer sign-in errors:** when Authelia refuses the client secret because of how it's sent, the error says which setting to change; the "no groups" warning in the log now covers Authelia and Pocket ID too.
+
+---
+
 ## 1.2.3 (2026-12-04)
 
 ### Upgrade notes

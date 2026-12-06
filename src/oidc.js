@@ -1,5 +1,5 @@
 'use strict';
-// Minimal OpenID Connect client (authorization code flow + PKCE) for Authentik or any OIDC provider.
+// Minimal OpenID Connect client (authorization code flow + PKCE) for Authentik, Authelia, Pocket ID or any OIDC provider.
 // No dependencies. The ID token arrives straight from the token endpoint over TLS, so (per the OIDC spec,
 // section 3.1.3.7) its claims are validated but its signature need not be. Profile/group claims are
 // then merged from the userinfo endpoint.
@@ -31,7 +31,7 @@ function createOidc({
   clientId,
   clientSecret,
   redirectUri,
-  scopes = 'openid profile email',
+  scopes = '', // empty: openid profile email, plus groups when the provider offers that scope (see scopeFor)
   fetchImpl,
   timeoutMs = 8000,
 }) {
@@ -69,6 +69,14 @@ function createOidc({
     return meta;
   }
 
+  // Authelia and Pocket ID only send the groups an admin is recognized by when the "groups" scope is asked for;
+  // Authentik sends them with "profile". Asking for "groups" only when the provider lists it keeps every provider happy.
+  function scopeFor(m) {
+    if (scopes) return scopes;
+    const offered = Array.isArray(m.scopes_supported) ? m.scopes_supported : [];
+    return offered.includes('groups') ? 'openid profile email groups' : 'openid profile email';
+  }
+
   /** Start a login: returns the URL to send the browser to, plus the secrets to remember until the callback. */
   async function begin() {
     const m = await discover();
@@ -80,7 +88,7 @@ function createOidc({
       response_type: 'code',
       client_id: clientId,
       redirect_uri: redirectUri,
-      scope: scopes,
+      scope: scopeFor(m),
       state,
       nonce,
       code_challenge: b64url(sha256(verifier)),
@@ -112,8 +120,14 @@ function createOidc({
     }
     if (!res.ok || !tok || !tok.id_token) {
       const why = tok && (tok.error_description || tok.error);
+      // Authelia only accepts the way of sending the secret that the client is registered with; the app sends it in
+      // the request body.
+      const hint =
+        tok && tok.error === 'invalid_client'
+          ? " With Authelia, set token_endpoint_auth_method: 'client_secret_post' for this client."
+          : '';
       throw new OidcError(
-        `The identity provider refused the sign-in${why ? ` (${String(why).slice(0, 120)})` : ''}. Check the client ID, client secret and redirect URL.`,
+        `The identity provider refused the sign-in${why ? ` (${String(why).slice(0, 120)})` : ''}. Check the client ID, client secret and redirect URL.${hint}`,
       );
     }
     const claims = decodeJwtPayload(tok.id_token);

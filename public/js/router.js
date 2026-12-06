@@ -2,6 +2,7 @@
 import { state } from './state.js';
 import { renderAdminSettings } from './admin-settings.js';
 import { $$ } from './helpers.js';
+import { actions } from './actions.js';
 import { renderHistory } from './history.js';
 import { renderHome, tickDeadline } from './home.js';
 import { renderLibrary } from './library.js';
@@ -13,6 +14,12 @@ import { renderWatch } from './watch.js';
 export function navigate() {
   if (!state.me || !state.S) return;
   const [wanted, arg] = (location.hash.replace(/^#\//, '') || 'home').split('/');
+  if (wanted === 'me') {
+    // a link to My settings (the one in emails): open it over the current round
+    history.replaceState(null, '', '#/');
+    setTimeout(() => actions.mySettings());
+    return navigate();
+  }
   let next = ['home', 'watch', 'history', 'library', 'streams', 'members', 'settings'].includes(wanted)
     ? wanted
     : 'home';

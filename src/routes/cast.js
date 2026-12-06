@@ -4,7 +4,7 @@ const db = require('../db');
 const crypto = require('crypto');
 const path = require('path');
 const { CONVERT_DIR, PUBLIC_URL } = require('../config');
-const { HttpError, clientIp, now, rateLimit, sha } = require('../web');
+const { HttpError, addressTag, now, rateLimit, sha } = require('../web');
 const { meterResponse } = require('../stream-meter');
 
 module.exports = function registerCastRoutes(ctx) {
@@ -13,6 +13,7 @@ module.exports = function registerCastRoutes(ctx) {
     adminOnly,
     app,
     auth,
+    castPlaces,
     convertedPath,
     currentWeek,
     findSubs,
@@ -122,23 +123,19 @@ module.exports = function registerCastRoutes(ctx) {
       if (!c || c.revoked || c.expires_at < Date.now()) return gone();
       const m = castableMovie(c.movie_id); // the movie still has to be one the club can watch (cleanup ends every pass for it)
       if (!m) return gone();
-      const ips = JSON.parse(c.ips || '[]');
-      const ip = clientIp(req);
-      if (!ips.includes(ip)) {
-        ips.push(ip);
-        if (ips.length > CAST_MAX_IPS) {
-          db.prepare('UPDATE cast_passes SET revoked = 1, ips = ? WHERE hash = ?').run(JSON.stringify(ips), c.hash);
-          console.warn(
-            `A cast link made by member #${c.user_id} was used from ${ips.length} places, so it was switched off.`,
-          );
-          return gone();
-        }
+      // A link works from at most CAST_MAX_IPS places. Places are counted in memory by a tag (see addressTag), so no
+      // address is ever saved; a restart starts the count again.
+      const places = castPlaces.get(c.hash) || new Set();
+      places.add(addressTag(req));
+      castPlaces.set(c.hash, places);
+      if (places.size > CAST_MAX_IPS) {
+        db.prepare('UPDATE cast_passes SET revoked = 1 WHERE hash = ?').run(c.hash);
+        console.warn(
+          `A cast link made by member #${c.user_id} was used from ${places.size} places, so it was switched off.`,
+        );
+        return gone();
       }
-      db.prepare('UPDATE cast_passes SET ips = ?, last_used = ? WHERE hash = ?').run(
-        JSON.stringify(ips),
-        Date.now(),
-        c.hash,
-      );
+      db.prepare('UPDATE cast_passes SET last_used = ? WHERE hash = ?').run(Date.now(), c.hash);
       const noStore = { 'Cache-Control': 'private, no-store' };
       if (name.endsWith('.mp4')) {
         const u = db.prepare('SELECT username FROM users WHERE id = ?').get(c.user_id);

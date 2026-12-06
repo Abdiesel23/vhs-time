@@ -9,7 +9,7 @@ A self-hosted movie club, themed like a neighborhood video-rental store. Every t
 <p align="center"><img src="screenshots/ready.jpg" alt="A round with its movie ready: watch nights, calendar invites, and watch with the group or solo"></p>
 <p align="center"><sub>A round with its movie ready: watch nights, calendar invites, and watch with the group or solo</sub></p>
 
-It runs as one Docker container (Node.js, SQLite, ffmpeg) on Unraid, Linux, a NAS or Windows. Sign-in goes through Authentik (or another OpenID Connect provider).
+It runs as one Docker container (Node.js, SQLite, ffmpeg) on Unraid, Linux, a NAS or Windows. Sign-in goes through Authentik, Authelia, Pocket ID or another OpenID Connect provider.
 
 *Screenshots use demo data.*
 
@@ -46,7 +46,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
    posters)        picked movie)  for browsers)     reviews, chat)    channel posts)
 ```
 
-- **Authentik** (or another OIDC provider) decides who can open the club and tells the app who each person is.
+- **Authentik** (or another OIDC provider, such as Authelia or Pocket ID) decides who can open the club and tells the app who each person is.
 - **TMDB** (or **OMDb**) provides movie search, posters, genres and runtimes (a free API key).
 - **Radarr** (optional) fetches the picked movie: copied from your library if you have it, otherwise downloaded.
 - **ffmpeg** turns whatever file arrives into something every browser can play, in several qualities, using an NVIDIA, Intel or AMD GPU if there is one.
@@ -57,7 +57,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
-You need Docker (with Compose), a domain with HTTPS in front of the app, and an OIDC provider such as Authentik for sign-in.
+You need Docker (with Compose), a domain with HTTPS in front of the app, and an OIDC provider such as Authentik, Authelia or Pocket ID for sign-in.
 
 ```bash
 git clone https://github.com/<you>/vhs-time.git && cd vhs-time   # or unzip a release
@@ -95,7 +95,7 @@ Everything else is optional and has a sensible default: a graphics card, your ex
 | [docs/linux.md](docs/linux.md) | Linux, a VPS, Raspberry Pi, Synology and other NAS boxes |
 | [docs/windows.md](docs/windows.md) | Windows with Docker Desktop (or without Docker) |
 | [docs/reverse-proxy.md](docs/reverse-proxy.md) | HTTPS with Caddy, Nginx Proxy Manager, Traefik or a Cloudflare Tunnel; visitor addresses; turning proxy buffering off |
-| [docs/authentication.md](docs/authentication.md) | Authentik and other OIDC providers; forward auth with NPM, Traefik or Cloudflare Access |
+| [docs/authentication.md](docs/authentication.md) | Authentik, Authelia, Pocket ID and other OIDC providers; forward auth with NPM, Traefik or Cloudflare Access |
 | [docs/gpu.md](docs/gpu.md) | NVIDIA, Intel Quick Sync and AMD graphics for faster conversions |
 | [RADARR.md](RADARR.md) | Fetching picked movies automatically with Radarr |
 
@@ -113,7 +113,7 @@ You can also pick one yourself under **Use**. The card shows which source is in 
 
 1. **Download a backup** (Settings > Backup), just in case.
 2. `docker compose down`
-3. Replace the app files with the new release (or `git pull`). Keep `.env`, `data`, `media` and `docker-compose.override.yml`.
+3. Replace the app files with the new release (or `git pull`). Keep `.env`, `data`, `media` and `docker-compose.override.yml`. When copying files by hand, delete the old app files first, so files a release moved or removed don't stay behind.
 4. `docker compose up -d --build`
 
 Everything about your own setup belongs in `.env` (and `docker-compose.override.yml`), so you never edit `docker-compose.yml`. New database columns are added automatically on start. Read [CHANGELOG.md](CHANGELOG.md) for anything a new version asks you to change.
@@ -124,7 +124,22 @@ Everything about your own setup belongs in `.env` (and `docker-compose.override.
 
 ### Setting up sign-in
 
-Members sign in through an OIDC provider; the app keeps its own member list from what it sends. The step-by-step Authentik setup, other providers, and putting a sign-in "front door" (forward auth) in front of the app with NPM, Traefik or Cloudflare are in [docs/authentication.md](docs/authentication.md). In short, `.env` needs `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ADMIN_GROUP`, and the provider's redirect URI is `https://your-site/auth/callback`.
+Members sign in through an OIDC provider; the app has no passwords of its own and keeps its member list from what the provider sends. In every case, `.env` needs `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ADMIN_GROUP`, the provider's redirect (callback) URL is `https://your-site/auth/callback`, and admins are the members of the `OIDC_ADMIN_GROUP` group.
+
+| Provider | Good for | Step-by-step guide |
+|---|---|---|
+| **Authentik** | Full-featured: enrollment, invitations, forward auth | [Authentik](docs/authentication.md#oidc-sign-in-with-authentik) |
+| **Authelia** | Lightweight, configured in a YAML file; often already in front of other apps | [Authelia](docs/authentication.md#oidc-sign-in-with-authelia) |
+| **Pocket ID** | The simplest: one small container, passkeys only, set up in its web page | [Pocket ID](docs/authentication.md#oidc-sign-in-with-pocket-id) |
+| Others (Keycloak, Zitadel, ...) | Anything that sends a `groups` claim | [Other providers](docs/authentication.md#other-oidc-providers) |
+
+In short, per provider:
+
+- **Authentik:** an OAuth2/OpenID **Confidential** provider with the `openid`, `profile` and `email` scopes, and an application for it. `OIDC_ISSUER` is the provider's "OpenID Configuration Issuer".
+- **Authelia:** a client with the `groups` scope and **`token_endpoint_auth_method: 'client_secret_post'`** (Authelia's default is refused). `OIDC_ISSUER` is Authelia's address.
+- **Pocket ID:** an OIDC client (not public) with the callback URL, and groups under **User Groups**. **Allowed User Groups** on the client limits who can join. `OIDC_ISSUER` is Pocket ID's `APP_URL`.
+
+The app asks for the `groups` scope by itself when the provider offers it. Putting a sign-in "front door" (forward auth) in front of the app with NPM, Traefik or Cloudflare is in the same guide.
 
 ### How I run it
 
@@ -160,7 +175,7 @@ The NPM side (forward auth, the `/cast/` exception, `proxy_buffering off`) is th
 
 ### Members
 
-- **A member is created at their first sign-in to the app**, at the back of the pick line. Someone who has an Authentik account but has never opened the club isn't a member yet.
+- **A member is created at their first sign-in to the app**, at the back of the pick line. Someone who has an account with your sign-in provider but has never opened the club isn't a member yet.
 - **First visit.** A new member goes through two or three short cards:
   1. **Install to the home screen** (only on a phone, and only if they aren't already using the installed app). iPhone gets the Share → Add to Home Screen steps; Android gets a one-tap **Install** button, or the Chrome menu steps. On iPhone, this is the only way to get notifications. They can skip it.
   2. **How the club works.**
@@ -173,15 +188,62 @@ The NPM side (forward auth, the `/cast/` exception, `proxy_buffering off`) is th
 
   The cards show "Step 1 of 3" and so on. Members stay out of the pick rotation until they finish the settings card, and can change everything later in **My settings**.
 - **Admins** are whoever is in `OIDC_ADMIN_GROUP` *at their last sign-in*. A change in that group takes effect the next time the person signs in.
-- **Usernames** come from Authentik's `preferred_username`, so changing it there changes it here.
-- **Sessions.** The app keeps its own sign-in for `SESSION_HOURS` (default 12), then quietly re-checks with Authentik. Someone whose Authentik access you remove is out within that window.
-- **Removing someone completely:** use **Remove** on the Members page. This deletes their votes, reviews and saved spots. Their chat messages stay, without a name. Also take away their access in Authentik, or they'll come back as a new member the next time they sign in.
-- **Signing out** of the club doesn't sign you out of Authentik. Use Authentik for that.
-
----
+- **Usernames** come from the provider's `preferred_username`, so changing it there changes it here.
+- **Sessions.** The app keeps its own sign-in for `SESSION_HOURS` (default 12), then quietly re-checks with the provider. Someone whose access you remove there is out within that window.
+- **Removing someone completely:** use **Remove** on the Members page. This deletes their votes, reviews, saved spots, devices and viewing history. Their chat messages stay, without a name. Also take away their access in your sign-in provider, or they'll come back as a new member the next time they sign in.
+- **Leaving.** Members can leave by themselves: **My settings > Leave the club**, confirmed by typing "leave". It does the same as Remove. With `LEAVE_URL` set, they're then taken to your sign-in provider to delete their account there too (see [Letting members leave](#letting-members-leave)). Admins don't get the button; they leave by being taken out of the admin group.
+- **Signing out** of the club doesn't sign you out of the sign-in provider. Use the provider for that.
 
 <p align="center"><img src="screenshots/members.jpg" alt="Members (admin): the pick order, rotation, reorder, remove and email"></p>
 <p align="center"><sub>Members (admin): the pick order, rotation, reorder, remove and email</sub></p>
+
+---
+
+## Authentik
+
+Everything Authentik-specific in one place. The step-by-step OIDC setup is in [docs/authentication.md](docs/authentication.md#oidc-sign-in-with-authentik), and the front door (forward auth with NPM, Traefik or Cloudflare) in [docs/reverse-proxy.md](docs/reverse-proxy.md).
+
+### Who can get in
+
+- **Who can open the club** is decided in Authentik, not in the app: bind a group (for example `vhstime`) to the VHS Time **Application** (**Applications > Applications > VHS Time > Policy / Group / User Bindings**). Anyone not in it is stopped by Authentik before the app sees them.
+- **Admins** are the members of `OIDC_ADMIN_GROUP` (for example `vhstime-admins`), checked at every sign-in. Put admins in both groups.
+- **New members** join however your Authentik enrolls people: an invitation link, an enrollment flow, or accounts you create. Whatever the flow, end it by adding them to the club group. They become a club member the first time they open the club.
+- **Usernames** in the club are Authentik usernames, so ask for real names at enrollment if you want them on the pick line.
+
+### Removing someone
+
+Use **Remove** on the Members page, then in Authentik either delete the user or take them out of the club group. If you only do the first, they'll come back as a new member the next time they sign in.
+
+### Letting members leave
+
+Members can leave from **My settings > Leave the club**. The app removes them straight away (the same as **Remove**). With `LEAVE_URL` set, it then sends them to an Authentik flow that deletes their Authentik account, so if they want to come back later, your normal sign-up (for example your invitation link) works again instead of saying the account already exists.
+
+Authentik does the deleting itself: the app never holds an Authentik admin token. Setting it up takes a few minutes:
+
+1. **Create the flow:** **Flows and Stages > Flows > Create**.
+   - **Name / Title:** `Leave VHS Time`. **Slug:** `vhs-time-leave`.
+   - **Designation:** *Unenrollment*.
+   - **Authentication:** *Require authentication*, so only someone signed in can use it, and only on their own account.
+2. **Bind its stages,** in this order (on the flow's **Stage Bindings** tab):
+   1. **A confirmation:** a **Prompt** stage with one required **Checkbox** field, like "Yes, delete my account". Authentik's delete stage doesn't ask first, so this step matters.
+   2. **Prove it's them:** the same verification your login uses (for example your **Email** code stage or **Authenticator Validation** stage), so someone on a borrowed, still signed-in phone can't do it.
+   3. **A User Delete stage** (create one; it has no settings). It deletes their account and signs them out of Authentik.
+3. **In `.env`:** `LEAVE_URL=https://auth.example.com/if/flow/vhs-time-leave/` (your Authentik address with the flow's slug), then Compose Down / Compose Up.
+4. **Optional:** set it as the brand's **Unenrollment flow** (**System > Brands**), so members can also delete their account from Authentik's own user settings.
+
+What members see: in My settings, the Leave section says their Authentik account will be deleted too. They type "leave", the club removes them, and Authentik asks them to confirm and verify. If they close Authentik's page instead, they've still left the club, and their Authentik account stays. They can sign in again to rejoin, or you can delete the account yourself.
+
+**Only use this if Authentik accounts are just for the club.** Deleting an Authentik account removes it everywhere, including any other apps behind the same Authentik. If your members use Authentik for other things, leave `LEAVE_URL` empty: leaving then only removes them from the club, and you take them out of the club group in Authentik.
+
+These steps follow Authentik's documentation for unenrollment flows and the User Delete stage. Check the flow once with a test account before telling members about it.
+
+### Other Authentik notes
+
+- **Signing out of the club** doesn't sign anyone out of Authentik, and sessions re-check with Authentik every `SESSION_HOURS` (default 12). Removing someone in Authentik locks them out within that time.
+- **Admin changes** (adding or removing someone from `OIDC_ADMIN_GROUP`) take effect at their next sign-in.
+- **Two-factor sign-in, email codes, invitations and brute-force protection** are all set up in Authentik; the app doesn't need to know.
+
+---
 
 ## How a round works
 
@@ -196,7 +258,7 @@ A round is one movie. Every step runs on its own clock, so the club keeps moving
 <p align="center"><img src="screenshots/vote.jpg" alt="Step 1: the genre vote, with the time left and who still has to vote"></p>
 <p align="center"><sub>Step 1: the genre vote, with the time left and who still has to vote</sub></p>
 
-2. **Pick.** The first member in line (in the rotation, not on a break, and not skipped this round) searches for a movie in the genre (TMDB, or OMDb) and picks one.
+2. **Pick.** The first member in line (in the rotation, not on a break, and not skipped this round) searches for a movie in the genre (TMDB, OMDb or Radarr) and picks one.
    - **Time limit:** they have **48 hours**. They're told at once and reminded 24 hours before the deadline.
    - **Skipping:** **Skip my turn**, or running out of time, passes the pick to the next person. The skipper *keeps their place* for next round.
    - **No repeats:** movies the club has already watched can't be picked again.
@@ -217,7 +279,7 @@ A round is one movie. Every step runs on its own clock, so the club keeps moving
 
 **Last round's movie stays watchable** until the current round ends, from Library, History, or a "Missed last round's movie?" card that shows how many days are left. It has its own room and chat, so a group watching it never crosses over with a group watching the current movie.
 
-**Taking a break.** In My settings, anyone can switch on "I'm taking a break", either open-ended or until a date. While on a break they're skipped for picks (keeping their place), get no emails, and nobody waits on their vote. They can still watch and review.
+**Taking a break.** In My settings, anyone can switch on "I'm taking a break", either open-ended or until a date. While on a break they're skipped for picks (keeping their place), get no emails or notifications, and nobody waits on their vote. They can still watch and review.
 
 All the time limits can be changed in **Settings > Time limits**. Setting one to 0 means no limit.
 
@@ -300,7 +362,7 @@ Solo gives you your own player that nobody else sees or is affected by. Your spo
 - **Staying in sync.** Every 5 seconds the server sends the room's position again, and any player that has drifted is nudged back.
 
 - **Joining late** puts you where the group is, without disturbing anyone. Switching to solo leaves the group as it was.
-- **Live chat and emoji reactions** are shown beside the player, including in full screen. Chat is kept with the round.
+- **Live chat and emoji reactions** are shown beside the player, including in full screen. Chat stays with the round: the current round's and last round's rooms keep theirs, and older chat is deleted.
 
 <p align="center"><img src="screenshots/group-watch.jpg" alt="Watching with the group: synced player, cast button, chat and reactions"></p>
 <p align="center"><sub>Watching with the group: synced player, cast button, chat and reactions</sub></p>
@@ -328,13 +390,13 @@ The **Cast** button sends the movie to a TV:
 
 Casting is always solo, and the phone or computer becomes the remote. TVs always get the single 1080p file. iPhones can't cast to Google TV from a website; that's an Apple limitation. The fix is to install the free **AirScreen** app on the Google TV or Fire TV once: it then shows up as an AirPlay TV, and casting is the usual tap. The cast box on iPhone says so, and says it plainly when no AirPlay TV is on the Wi-Fi.
 
-**How it works behind the scenes.** A TV can't sign in through Authentik, so the app can't check who it is. Instead:
+**How it works behind the scenes.** A TV can't sign in, so the app can't check who it is. Instead:
 
 1. **You press Cast.** The app makes a **private link** for that one movie, `https://your-site/cast/<long random code>/…`, and hands it to the TV.
-2. **The TV plays the link.** The reverse proxy lets `/cast/` through **without Authentik**, and the app checks the code itself.
+2. **The TV plays the link.** The reverse proxy lets `/cast/` through **without the sign-in check**, and the app checks the code itself.
 3. **The link only works for a while.** It plays only that movie and expires after the movie's length plus 3 hours (8 hours at most). Only a scrambled version (a hash) is stored, so the database never contains a working link.
 4. **Abuse limits:**
-   - A link switches itself off if it's used from more than 2 internet addresses.
+   - A link switches itself off if it's used from more than 2 internet addresses (counted in memory, without keeping the addresses).
    - Each member can have at most 3 live links, and a new one ends the oldest.
    - Admins can revoke every link at once in Settings.
    - A wrong, expired or revoked link just gets "Not found".
@@ -431,7 +493,7 @@ Members can get notifications on their phone or computer, like any app's, even w
 
 Tapping a notification opens the club. Notifications are separate from email, so each member can have either, both or neither.
 
-**Sending your own.** On the Members page, **🔔 Notify members** works like Email members. You can send to everyone with notifications on, or to members you choose. Give it a title (up to 80 characters) and a short message (up to 300); your name is added at the end. It's limited to 10 sends an hour.
+**Sending your own.** On the Members page, **🔔 Notify members** works like Email members. You can send to everyone with notifications on, or to members you choose (members on a break are left out). Give it a title (up to 80 characters) and a short message (up to 300); your name is added at the end. It's limited to 10 sends an hour.
 
 **How it works (standard Web Push):**
 
@@ -440,7 +502,7 @@ Tapping a notification opens the club. Notifications are separate from email, so
 3. **Sending.** To notify them, the app encrypts the message so only that device can read it, signs it with its key, and hands it to that service, which delivers it. The services can't read the messages.
 4. **Cleanup.** Devices that were uninstalled or turned off are forgotten automatically. The app only ever sends to those four services.
 
-Notifications go out from your server, and nothing new comes in, so your proxy and Authentik setup don't change.
+Notifications go out from your server, and nothing new comes in, so your proxy and sign-in setup don't change.
 
 ### Discord (optional)
 
@@ -475,19 +537,20 @@ Nobody is pinged by default, but you can turn on `@here` for "voting is open" an
   The first person in the rotation who isn't on a break picks next. The order itself never changes when someone joins or leaves the rotation, so to let someone else go first, move them up.
 
 - **Library:** every movie the club has picked. Members can watch what's still on disk. Admins can also attach or swap files and **Prepare again**.
-- **Streams:** who's watching right now and how much bandwidth it takes, refreshed every few seconds:
-  - the live total and number of streams (including TVs)
-  - a 30-minute chart
-  - each stream's member, device, movie, quality and rate
+- **Streams:** how much the club streams, refreshed every few seconds:
+  - live bandwidth, streams (including TVs) and who has the Watch page open
+  - **data sent per day for the last 30 days**, with the total and the busiest minute (tap or hover a day for its details)
+  - **this round:** who has streamed the current movie, on which device, for how long and how much, who's watching right now, and who hasn't streamed it yet
+  - the last 30 minutes as a live chart
 
-  It counts the bytes the server actually sends, so it matches your upload. It starts fresh when the app restarts.
+  It counts the bytes the server actually sends, so it matches your upload. The 30 days and this round are saved once a minute, so they survive restarts; days older than 30 and earlier rounds are cleared out by the hourly clean-up. Viewers' addresses are never saved. Like everything in the database, this history is in backups.
 
-<p align="center"><img src="screenshots/streams.jpg" alt="Streams (admin): live bandwidth, a 30-minute chart and every stream"></p>
-<p align="center"><sub>Streams (admin): live bandwidth, a 30-minute chart and every stream</sub></p>
+<p align="center"><img src="screenshots/streams.jpg" alt="Streams (admin): live bandwidth, data per day for 30 days, and who has streamed this round's movie"></p>
+<p align="center"><sub>Streams (admin): live bandwidth, data per day for 30 days, and who has streamed this round's movie</sub></p>
 
 - **Settings:**
-  - a status card: disk space, conversions and the GPU, email, the last cleanup, movie search (TMDB or OMDb), and Radarr's health
-  - movie info (the TMDB or OMDb key)
+  - a status card: disk space, conversions and the GPU, email, the last cleanup, movie search (TMDB, OMDb or Radarr), visitor addresses, and Radarr's health
+  - movie info (the TMDB or OMDb key, or Radarr)
   - time limits
   - which events send emails and notifications
   - video quality
@@ -496,6 +559,7 @@ Nobody is pinged by default, but you can turn on `@here` for "voting is open" an
   - Radarr
   - subtitles (OpenSubtitles)
   - cast links
+  - backup
 
 - **Round controls** on the current round page: close voting early, run the vote again, change whose turn it is, and finish the round early.
 
@@ -510,7 +574,7 @@ Nobody is pinged by default, but you can turn on `@here` for "voting is open" an
 
 | In the container | On the host | What's in it |
 |---|---|---|
-| `/data` | `DATA_PATH` | the database (`club.db` plus `-wal`/`-shm`), the settings key, converted copies (`converted/`) |
+| `/data` | `DATA_PATH` | the database (`club.db` plus `-wal`/`-shm`), the settings key, converted copies (`converted/`), and copies of movie posters (`posters/`, fetched again if deleted) |
 | `/media` | `MEDIA_PATH` | the club's movie files (writable) |
 | `/library` | `LIBRARY_PATH` | your main movie library, **read-only**, only for Radarr copies (without `LIBRARY_PATH`, an empty `library` folder inside the data folder) |
 
@@ -520,7 +584,7 @@ Nobody is pinged by default, but you can turn on `@here` for "voting is open" an
 - subtitle files beside it
 - the converted copies
 
-It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). The movie stays in History with its reviews. Cleanup runs when a round ends, when a new movie is ready, every six hours, and at start. It only ever deletes files that were attached to a club movie, and only inside the media and data folders. Set `AUTO_CLEANUP=false` to turn it off.
+It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). Each member's saved spot in a movie is deleted along with its files, and chat from before last round is deleted too. The movie stays in History with its reviews. Cleanup runs when a round ends, when a new movie is ready, every six hours, and at start. It only ever deletes files that were attached to a club movie, and only inside the media and data folders. Set `AUTO_CLEANUP=false` to turn it off.
 
 **Backups.** Everything the club knows is in the data folder.
 
@@ -554,11 +618,13 @@ Set these in `.env` (see `.env.example`). Many of the app's settings can also be
 | Variable | Default | Meaning |
 |---|---|---|
 | `PUBLIC_URL` | *(required)* | The address people open, e.g. `https://movies.example.com` |
-| `OIDC_ISSUER` | *(required)* | Authentik "OpenID Configuration Issuer" for this application |
-| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | *(required)* | From the Authentik provider |
-| `OIDC_ADMIN_GROUP` | *(required)* | Authentik group whose members are admins |
-| `OIDC_PROVIDER_NAME` | `Authentik` | Name shown on the sign-in button |
-| `SESSION_HOURS` | `12` | Hours before the app re-checks with Authentik |
+| `OIDC_ISSUER` | *(required)* | The sign-in provider's issuer address (in Authentik, the "OpenID Configuration Issuer") |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | *(required)* | From the provider's client for VHS Time |
+| `OIDC_ADMIN_GROUP` | *(required)* | The provider group whose members are admins |
+| `LEAVE_URL` | *(empty)* | Where a member who leaves is sent to delete their sign-in account too, e.g. an Authentik unenrollment flow. See [Letting members leave](#letting-members-leave) |
+| `OIDC_PROVIDER_NAME` | `Authentik` | Name shown on the sign-in button (e.g. `Authelia`, `Pocket ID`) |
+| `OIDC_SCOPES` | *(automatic)* | Scopes asked for at sign-in. By default `openid profile email`, plus `groups` when the provider offers it |
+| `SESSION_HOURS` | `12` | Hours before the app re-checks with the sign-in provider |
 | `TMDB_API_KEY` | *(empty)* | TMDB API key or read-access token (or add it in Settings > Movie info) |
 | `OMDB_API_KEY` | *(empty)* | OMDb key, used when there's no TMDB key (or add it in Settings > Movie info) |
 | `CLUB_NAME` | `VHS Time` | Name shown in the app, emails and posts |
@@ -608,6 +674,10 @@ The Dockerfile uses the lock file automatically when it's there. Every few month
 - **Cast links are the one way past a sign-in front door.** See [Cast to TV](#cast-to-tv-solo-only) for how they're limited. Skip the proxy exception if you don't need casting.
 - **Keep secrets in `.env` with `chmod 600 .env`.** Passwords saved in the app are stored encrypted.
 - **ffmpeg never sees the secrets.** Video preparation runs ffmpeg without the app's passwords and keys in its environment.
+- **No IP addresses are kept or shown.** The app uses visitors' addresses only in the moment (rate limits, and counting a TV link's places with a tag that can't be turned back into an address). It never saves them, logs them or shows them, the Streams page included. Your reverse proxy and Cloudflare keep their own logs.
+- **Members' browsers only talk to your server.** Movie posters are fetched by the server (from TMDB or OMDb's image servers only) and kept in the data folder, so the movie databases never see who's browsing. The Inter font is bundled with the app too. The pages are not allowed to load anything from elsewhere; the one exception is Google's Cast script in Chrome and Edge, for the Cast button, and it isn't told your club's address.
+- **Less is kept.** Chat from before last round, and saved spots in movies whose files are gone, are deleted. Poster copies nobody has looked at for 30 days are deleted.
+- **Nothing is kept as members type.** Text is only sent when they press Send or Save, except movie search, which searches 0.4 seconds after they stop typing; those searches aren't saved or logged.
 - **Notifications** are end-to-end encrypted to each device, and the app only sends them to the browser makers' push services.
 - **Bandwidth.** Each viewer streams one quality level at a time (about 1.4–6 Mbps), so plan for roughly one stream's bitrate of upload per viewer.
 
@@ -635,10 +705,13 @@ src/
   schedule.js       watch night times and calendar files
   backup.js         the backup .zip from Settings
   stream-meter.js   bandwidth per stream, for the Streams page
+  stream-history.js the Streams page's 30 days and this round, saved in the database
+  posters.js        movie posters, fetched and kept by the server so browsers never load them from elsewhere
   realtime.js       live connections: chat, group-watch sync, reactions, who's online
   routes/           the HTTP routes, one file per area (rounds, search, library, admin, cast, ...)
 public/
   index.html, style.css, sw.js       the page, its styles, and the service worker
+  fonts/            the Inter font (Latin letters, under its own OFL licence in fonts/LICENSE.txt)
   js/main.js        starts the page; js/*.js are its parts (home, watch, cast, settings, ...)
 test/               tests (npm test); test/helpers/harness.js runs the real server with stand-ins
 docs/               setup guides
@@ -659,4 +732,4 @@ The same three checks run on GitHub for every push and pull request (`.github/wo
 
 Movie data and images come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB. Clubs using an OMDb key get movie data from [OMDb](https://www.omdbapi.com).
 
-VHS Time is free and open source under the [MIT License](LICENSE).
+VHS Time is free and open source under the [MIT License](LICENSE). It includes the [Inter](https://github.com/rsms/inter) font by Rasmus Andersson, under the SIL Open Font License (`public/fonts/LICENSE.txt`).

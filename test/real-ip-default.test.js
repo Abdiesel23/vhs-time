@@ -2,14 +2,12 @@
 process.env.TRUST_PROXY = 'true';
 process.env.REAL_IP_HEADER = '';
 const assert = require('node:assert/strict');
-const { call, addUser } = require('./helpers/harness');
+const path = require('path');
+const { ROOT } = require('./helpers/harness');
+const { clientIp } = require(path.join(ROOT, 'src', 'web.js'));
 
-(async () => {
-  const ann = addUser('Ann', { admin: true });
-  const v = (await call(ann, 'GET', '/api/admin/status', null, { 'cf-connecting-ip': '1.2.3.4' })).body.visitor;
-  assert.equal(v.ip, '203.0.113.5');
-  process.exit(0);
-})().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+assert.equal(
+  clientIp({ ip: '203.0.113.5', get: (h) => ({ 'cf-connecting-ip': '1.2.3.4' })[h.toLowerCase()] }),
+  '203.0.113.5',
+);
+process.exit(0);

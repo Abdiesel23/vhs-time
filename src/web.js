@@ -55,6 +55,12 @@ function clientIp(req) {
   }
   return String(req.ip || '').replace(/^::ffff:/, '');
 }
+// Telling visitors apart without keeping their address: a keyed hash whose key exists only while the app runs, so
+// a tag can't be turned back into an address, and nothing that holds one outlives a restart.
+const TAG_KEY = crypto.randomBytes(32);
+/** A short tag standing for the visitor's address (same address, same tag, until the app restarts). */
+const addressTag = (req) => crypto.createHmac('sha256', TAG_KEY).update(clientIp(req)).digest('hex').slice(0, 16);
+
 // Cloudflare's own addresses (cloudflare.com/ips): seeing one of these means the app is told about Cloudflare, not the visitor
 const CF_V4 = [
   '173.245.48.0/20',
@@ -118,6 +124,7 @@ module.exports = {
   parseCookies,
   rateLimit,
   clientIp,
+  addressTag,
   cloudflareIp,
   privateIp,
   fromOurSite,

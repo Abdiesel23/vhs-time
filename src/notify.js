@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const DEFAULT_MAIL = { host: 'smtp.gmail.com', port: 587, secure: false, user: '', from: '', fromName: '' };
 const DEFAULT_TIMING = { voteHours: 48, pickHours: 48, remindHoursBefore: 24 };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+// At most 254 characters, the longest an email address can be.
+const EMAIL_RE = /^(?=.{3,254}$)[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /** SMTP settings from the environment, or null when they aren't set there. The password may come from a file (Docker secret). */
 function mailFromEnv(env = process.env) {
@@ -35,7 +36,11 @@ function mailFromEnv(env = process.env) {
   };
 }
 
-function createNotifier({ settings, makeTransport, log = console, env = process.env } = {}) {
+/**
+ * @param {object} o
+ * @param {string} [o.publicUrl] the club's address, for the "turn off these emails" link at the end of each email
+ */
+function createNotifier({ settings, makeTransport, log = console, env = process.env, publicUrl = '' } = {}) {
   let cached = null; // { sig, transport }
   const fromEnv = mailFromEnv(env);
   const usingEnv = !!fromEnv;
@@ -104,7 +109,21 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
 
   let last = null; // { ok, at, to, error } of the most recent send, for the admin status card
 
-  async function sendRaw({ to, subject, text, html, icalEvent, attachments, replyTo }) {
+  // The line at the end of each email, and the matching List-Unsubscribe header (mail apps show it as an "Unsubscribe"
+  // link). Both open the settings page: members' My settings, or the admin Settings for admin emails.
+  const base = String(publicUrl || '').replace(/\/+$/, '');
+  const FOOTERS = {
+    member: base && {
+      text: `Don't want these emails? Turn them off in My settings: ${base}/#/me`,
+      url: `${base}/#/me`,
+    },
+    admin: base && {
+      text: `You get this as an admin. Choose which admin emails you get in Settings: ${base}/#/settings`,
+      url: `${base}/#/settings`,
+    },
+  };
+
+  async function sendRaw({ to, subject, text, html, icalEvent, attachments, replyTo, footer }) {
     if (!emailReady()) throw new Error('Email is not set up yet. An admin can add the SMTP details in Settings.');
     const m = mailConfig();
     const address = m.from || m.user;
@@ -113,8 +132,9 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
         from: m.fromName ? { name: m.fromName, address } : address,
         to,
         subject,
-        text,
+        text: footer ? `${text}\n\n${footer.text}` : text,
         html,
+        ...(footer ? { list: { unsubscribe: { url: footer.url, comment: 'Email settings' } } } : {}),
         ...(replyTo ? { replyTo } : {}),
         ...(icalEvent ? { icalEvent } : {}),
         ...(attachments && attachments.length ? { attachments } : {}),
@@ -127,7 +147,8 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
     }
   }
 
-  async function sendEmail(to, { subject, text, html, icalEvent, attachments, replyTo }) {
+  /** kind: 'member' (the default) or 'admin' picks the settings link at the end; 'none' leaves it off (test emails). */
+  async function sendEmail(to, { subject, text, html, icalEvent, attachments, replyTo, kind = 'member' }) {
     if (!EMAIL_RE.test(String(to || ''))) throw new Error('That email address does not look right.');
     await sendRaw({
       to,
@@ -137,6 +158,7 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
       icalEvent,
       attachments,
       replyTo: replyTo && EMAIL_RE.test(replyTo) ? replyTo : undefined,
+      footer: FOOTERS[kind] || null,
     });
   }
 

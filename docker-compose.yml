@@ -30,10 +30,10 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility,graphics # graphics = Vulkan, for HDR / Dolby Vision tone mapping
       # Required: Compose refuses to start, with these messages, until they're set in .env.
       PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in your .env file (the address you open the site at, e.g. https://movies.example.com)}
-      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in your .env file (your Authentik application's OpenID Configuration Issuer)}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in your .env file (your sign-in provider's issuer address, see docs/authentication.md)}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in your .env file}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in your .env file}
-      OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:?Set OIDC_ADMIN_GROUP in your .env file (the Authentik group whose members are admins)}
+      OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:?Set OIDC_ADMIN_GROUP in your .env file (the group whose members are admins)}
     volumes:
       - ${DATA_PATH:-./data}:/data # database (users, votes, reviews, chat), settings and converted copies
       - ${MEDIA_PATH:-./media}:/media # the club's movie files (writable: old movies' files are deleted automatically)

@@ -87,7 +87,7 @@ const oidc = createOidc({
   clientId: process.env.OIDC_CLIENT_ID || '',
   clientSecret: process.env.OIDC_CLIENT_SECRET || '',
   redirectUri: PUBLIC_URL + '/auth/callback',
-  scopes: process.env.OIDC_SCOPES || 'openid profile email',
+  scopes: (process.env.OIDC_SCOPES || '').trim(), // empty: chosen from what the provider offers
 });
 const memberStore = createMembers(db, { adminGroup: ADMIN_GROUP });
 const settings = createSettings(db, { dataDir: DATA_DIR });
@@ -113,7 +113,7 @@ function videoLimits() {
   const maxHeight = v.maxHeight === undefined ? ENV_MAX_HEIGHT : Number(v.maxHeight);
   return { maxMbps, maxKbps: Math.round(maxMbps * 1000), maxHeight, ladder: v.ladder !== false };
 }
-const notifier = createNotifier({ settings });
+const notifier = createNotifier({ settings, publicUrl: PUBLIC_URL });
 const discord = createDiscord({ settings, clubName: CLUB_NAME });
 const subtitles = createSubtitles({ settings }); // OpenSubtitles (see subtitles.js)
 // Phone and browser notifications (Web Push). Keys are made on first start and kept in the data folder.
@@ -230,9 +230,12 @@ function findSubs(m) {
   return own && isFile(own) ? own : null;
 }
 
+// Posters go through the app (posters.js), so members' browsers never load them from the movie databases.
+const { createPosterCache } = require('./src/posters');
+const posters = createPosterCache({ dir: path.join(DATA_DIR, 'posters') });
 const posterUrl = (m) => {
   if (!m.poster) return null;
-  return /^https?:\/\//i.test(m.poster) ? m.poster : `/poster/${m.id}`;
+  return /^https?:\/\//i.test(m.poster) ? posters.local(m.poster) : `/poster/${m.id}`;
 };
 /** 'ready' also covers files attached before automatic preparation existed. */
 const prepView = (m) => ({
@@ -340,9 +343,14 @@ app.use((req, res, next) => {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
+    // the club's pages never use these, so a page can't even ask for them
+    'Permissions-Policy':
+      'camera=(), microphone=(), geolocation=(), usb=(), serial=(), bluetooth=(), payment=(), midi=(), ' +
+      'magnetometer=(), gyroscope=(), accelerometer=(), display-capture=(), browsing-topics=(), interest-cohort=()',
     'Content-Security-Policy':
       // blob: lets the adaptive player (hls.js) hand the video to the browser; without it nothing plays
-      "default-src 'self'; img-src 'self' data: https: http:; media-src 'self' blob:; worker-src 'self' blob:; " +
+      // img-src: posters come through the app too, so nothing outside is loaded
+      "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; " +
       "style-src 'self' 'unsafe-inline'; script-src 'self' https://www.gstatic.com; connect-src 'self' ws: wss:", // gstatic: Google's Cast button
   });
   next();
@@ -456,7 +464,7 @@ function checkVoteDeadline() {
 /** The movie is ready to play: rotate the picker to the back of the line and open the watch room. */
 function startWatching(w) {
   db.transaction(() => {
-    db.prepare("UPDATE weeks SET status = 'watching' WHERE id = ?").run(w.id);
+    db.prepare("UPDATE weeks SET status = 'watching', ready_at = ? WHERE id = ?").run(now(), w.id);
     if (w.picker_id && !w.stepped_in) {
       // skippers keep their place; the picker goes to the back
       db.prepare('UPDATE users SET turn_order = (SELECT COALESCE(MAX(turn_order),0)+1 FROM users) WHERE id = ?').run(
@@ -683,7 +691,7 @@ function tellAdminsToLoad(movieId, pickerId, genre, viaRadarr = false) {
     .prepare("SELECT username, contact_email FROM users WHERE is_admin = 1 AND contact_email != '' ORDER BY away")
     .all()) {
     notifier
-      .sendEmail(a.contact_email, { subject, text })
+      .sendEmail(a.contact_email, { subject, text, kind: 'admin' })
       .catch((e) => console.warn(`Could not email ${a.username} about the pick: ${e.message}`));
   }
 }
@@ -712,7 +720,7 @@ function tellVotingOpen(weekId) {
   for (const u of db
     .prepare("SELECT username, contact_email FROM users WHERE notify_email = 1 AND away = 0 AND contact_email != ''")
     .all()) {
-    const text = `Hi ${u.username}, a new round has started. Vote on the genre for the next movie: ${PUBLIC_URL}\n\n${voteHours > 0 ? `Voting closes in ${voteHours} hours, or sooner once everyone in the pick rotation has voted.` : 'Once everyone in the pick rotation has voted,'} The winning genre is locked in and the next person in line picks a movie.`;
+    const text = `Hi ${u.username}, a new round has started. Vote on the genre for the next movie: ${PUBLIC_URL}\n\n${voteHours > 0 ? `Voting closes in ${voteHours} hours, or sooner once everyone in the pick rotation has voted.` : 'Voting closes once everyone in the pick rotation has voted.'} The winning genre is locked in and the next person in line picks a movie.`;
     notifier
       .sendEmail(u.contact_email, { subject, text })
       .catch((e) => console.warn(`Could not email ${u.username} that voting is open: ${e.message}`));
@@ -1010,6 +1018,7 @@ function finishRound(w) {
   })();
   parties.delete(w.id); // if people keep watching it as last round's movie, they start a fresh room
   cleanupOldMovies();
+  pruneViewingData(); // the round before last: its chat, and spots in movies that were just deleted
   {
     const m = getMovie(w.movie_id);
     const st = db.prepare('SELECT AVG(rating) avg, COUNT(*) n FROM reviews WHERE movie_id = ?').get(w.movie_id);
@@ -1372,7 +1381,11 @@ const fetcher = createFetcher({
       .prepare("SELECT username, contact_email FROM users WHERE is_admin = 1 AND contact_email != ''")
       .all()) {
       notifier
-        .sendEmail(a.contact_email, { subject: `${CLUB_NAME}: ${subject}`, text: `${text}\n\n${PUBLIC_URL}` })
+        .sendEmail(a.contact_email, {
+          subject: `${CLUB_NAME}: ${subject}`,
+          text: `${text}\n\n${PUBLIC_URL}`,
+          kind: 'admin',
+        })
         .catch((e) => console.warn(`Could not email ${a.username}: ${e.message}`));
     }
   },
@@ -1421,6 +1434,7 @@ async function checkRadarrHealth() {
           .sendEmail(a.contact_email, {
             subject: `${CLUB_NAME}: Radarr needs attention`,
             text: `${text}\n\n${PUBLIC_URL}`,
+            kind: 'admin',
           })
           .catch((e) => console.warn(`Could not email ${a.username}: ${e.message}`));
       }
@@ -1558,10 +1572,14 @@ function subsVtt(m) {
 // ───────────────────────── Cast links ─────────────────────────
 // The live cast links (for the status card), and clearing out expired ones. The routes are in src/routes/cast.js.
 
+// Where each live link has been played from, as tags (see addressTag in web.js), in memory only.
+const castPlaces = new Map();
+// Older versions saved the addresses themselves: wipe them.
+db.prepare("UPDATE cast_passes SET ips = '[]' WHERE ips != '[]'").run();
 const activeCasts = () =>
   db
     .prepare(
-      `SELECT c.movie_id, c.created_at, c.expires_at, c.ips, c.last_used, u.username, m.title FROM cast_passes c
+      `SELECT c.hash, c.movie_id, c.created_at, c.expires_at, c.last_used, u.username, m.title FROM cast_passes c
   JOIN users u ON u.id = c.user_id JOIN movies m ON m.id = c.movie_id WHERE c.revoked = 0 AND c.expires_at > ? ORDER BY c.created_at DESC`,
     )
     .all(Date.now())
@@ -1570,17 +1588,87 @@ const activeCasts = () =>
       title: c.title,
       createdAt: c.created_at,
       expiresAt: new Date(c.expires_at).toISOString(),
-      places: JSON.parse(c.ips).length,
+      places: (castPlaces.get(c.hash) || new Set()).size,
       inUse: !!c.last_used && Date.now() - c.last_used < 120e3,
     }));
 setInterval(() => {
   db.prepare('DELETE FROM cast_passes WHERE expires_at < ?').run(Date.now() - 24 * 3600e3);
+  for (const hash of castPlaces.keys())
+    if (!db.prepare('SELECT 1 FROM cast_passes WHERE hash = ? AND revoked = 0').get(hash)) castPlaces.delete(hash);
 }, 3600e3).unref();
+
+// ───────────────────────── Streaming history ─────────────────────────
+// What the Streams page keeps through restarts: data per day for 30 days, and who streamed what this round.
+const { createStreamHistory } = require('./src/stream-history');
+const streamHistory = createStreamHistory({ db, currentWeek, tz: CLUB_TZ });
+const historyJob = (name, fn) => () => {
+  try {
+    fn();
+  } catch (e) {
+    console.error(`Streaming history (${name}):`, e.message);
+  }
+};
+setInterval(
+  historyJob('save', () => streamHistory.flush()),
+  60e3,
+).unref();
+setInterval(
+  historyJob('clean-up', () => streamHistory.prune()),
+  3600e3,
+).unref();
+
+// ───────────────────────── Keeping less ─────────────────────────
+// Chat is only shown in the current and last round's rooms, and a saved spot only matters while the movie can be
+// played, so older chat and the spots in movies whose files are gone are deleted (hourly, and when a round ends).
+function pruneViewingData() {
+  const keep = db
+    .prepare('SELECT id FROM weeks ORDER BY id DESC LIMIT 2')
+    .all()
+    .map((w) => w.id);
+  if (keep.length) db.prepare(`DELETE FROM chat WHERE week_id NOT IN (${keep.map(() => '?').join(',')})`).run(...keep);
+  db.prepare('DELETE FROM positions WHERE movie_id NOT IN (SELECT id FROM movies WHERE file IS NOT NULL)').run();
+}
+setInterval(
+  historyJob('clean-up', () => {
+    pruneViewingData();
+    posters.prune();
+  }),
+  3600e3,
+).unref();
+
+// ───────────────────────── Removing a member ─────────────────────────
+/**
+ * Takes a member out of the club, whether an admin removes them or they leave: their reviews, votes, devices, saved
+ * spots, viewing history and sessions go, their chat stays without their name, and the turn moves on if it was theirs.
+ */
+function removeMember(u) {
+  const w = currentWeek();
+  db.transaction(() => {
+    if (w && w.picker_id === u.id && w.status === 'picking')
+      db.prepare('UPDATE weeks SET picker_locked = 0, turn_user_id = NULL WHERE id = ?').run(w.id); // the turn moves on
+    db.prepare('UPDATE weeks SET turn_user_id = NULL WHERE turn_user_id = ?').run(u.id);
+    // explicit deletes: databases created before the foreign-key cascades existed don't have them
+    for (const t of ['push_subs', 'cast_passes', 'genre_votes', 'week_skips', 'reviews', 'positions', 'sessions'])
+      db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(u.id);
+    db.prepare('DELETE FROM stream_sessions WHERE user_id = ?').run(u.id);
+    db.prepare('UPDATE chat SET user_id = NULL WHERE user_id = ?').run(u.id);
+    db.prepare('UPDATE weeks SET picker_id = NULL WHERE picker_id = ?').run(u.id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
+  })();
+  for (const sock of io.sockets.sockets.values()) if (sock.user && sock.user.id === u.id) sock.disconnect(true);
+  reconcile();
+  broadcastState();
+}
 
 // ───────────────────────── Routes ─────────────────────────
 // Each file in src/routes adds the routes for one part of the app. They get what they need from this context.
 const ctx = {
   activeCasts,
+  removeMember,
+  posters,
+  castPlaces,
+  roundEndMs,
+  streamHistory,
   adminOnly,
   app,
   attachFile,
@@ -1709,6 +1797,8 @@ app.use(
       if (file.endsWith('sw.js') || file.endsWith('.html') || file.includes(`${path.sep}js${path.sep}`))
         res.setHeader('Cache-Control', 'no-cache');
       if (file.endsWith('.webmanifest')) res.setHeader('Content-Type', 'application/manifest+json');
+      // the bundled font files never change, so browsers keep them for 30 days instead of asking every visit
+      if (file.endsWith('.woff')) res.setHeader('Cache-Control', 'private, max-age=2592000');
     },
   }),
 );
@@ -1746,6 +1836,11 @@ server.listen(PORT, () => {
   fetcher.resume();
   setTimeout(() => checkRadarrHealth().catch(() => {}), 5000).unref();
   cleanupOldMovies();
+  historyJob('clean-up', () => {
+    streamHistory.prune();
+    pruneViewingData();
+    posters.prune();
+  })();
   checkTools();
   setInterval(cleanupOldMovies, 6 * 3600e3).unref();
 });
@@ -1757,13 +1852,22 @@ function resumePreparation() {
     const w = currentWeek();
     const cur = w && w.movie_id ? getMovie(w.movie_id) : null;
     if (cur && cur.file && !cur.prep_status && !rows.some((r) => r.id === cur.id)) rows.push(cur);
-    for (const m of rows) if (isFile(mediaPath(m.file) || '')) prepareMovie(m);
+    for (const m of rows) {
+      if (isFile(mediaPath(m.file) || '')) prepareMovie(m);
+      else if (m.prep_status === 'preparing')
+        // the file went missing while the app was off: say so, instead of "Checking the file..." forever
+        db.prepare("UPDATE movies SET prep_status = 'failed', prep_error = ? WHERE id = ?").run(
+          'The video file is no longer in the media folder. Attach it again.',
+          m.id,
+        );
+    }
   } catch (e) {
     console.error('Could not resume video preparation:', e.message);
   }
 }
 
 function shutdown() {
+  historyJob('save', () => streamHistory.flush())(); // the last minute's viewing, before the database closes
   io.close();
   server.close(() => {
     db.close();

@@ -172,6 +172,7 @@ module.exports = function registerAdminRoutes(ctx) {
         await notifier.sendEmail(to, {
           subject: `${CLUB_NAME}: test email`,
           text: `This is a test from ${CLUB_NAME}. If you can read this, email reminders are working.`,
+          kind: 'none',
         });
         res.json({ ok: true, to });
       } catch (e) {
@@ -259,9 +260,9 @@ module.exports = function registerAdminRoutes(ctx) {
       }))(movieInfo.view()),
       watchNight: { timezone: CLUB_TZ, hour: WATCH_HOUR },
       visitor: (() => {
+        // what kind of address the app sees for the admin, never the address itself
         const ip = clientIp(req);
         return {
-          ip,
           private: privateIp(ip),
           cloudflareAddr: cloudflareIp(ip),
           viaCloudflare: !!req.get('cf-ray'),

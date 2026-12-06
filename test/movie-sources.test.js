@@ -163,7 +163,7 @@ const radarrSrv = realCreate((req, res) => {
   assert.equal(a.ref, 'tmdb:348');
   assert.equal(a.runtime, 117);
   assert.equal(a.rating, 8.1);
-  assert.equal(a.posterUrl, 'https://image.tmdb.org/t/p/w342/alien.jpg');
+  assert.equal(a.posterUrl, `/img/poster?u=${encodeURIComponent('https://image.tmdb.org/t/p/w342/alien.jpg')}`); // through the app
   assert.equal(a.inLibrary, true, 'Radarr has a file for Alien');
   assert.equal(r.body.results[1].inLibrary, false, 'Aliens is in Radarr without a file');
   assert.equal(r.body.fellBack, null);

@@ -3,7 +3,7 @@
 const db = require('../db');
 const path = require('path');
 const { CONVERT_DIR } = require('../config');
-const { HttpError, now, rateLimit } = require('../web');
+const { HttpError, ah, now, rateLimit } = require('../web');
 const { SAMPLE_MS, deviceOf, meter, meterResponse, rateOf } = require('../stream-meter');
 
 module.exports = function registerWatchingRoutes(ctx) {
@@ -13,11 +13,15 @@ module.exports = function registerWatchingRoutes(ctx) {
     app,
     auth,
     convertedPath,
+    currentWeek,
     getMovie,
     io,
     isFile,
     isReady,
     mediaPath,
+    posters,
+    roundEndMs,
+    streamHistory,
     subsVtt,
     videoLimits,
   } = ctx;
@@ -62,7 +66,6 @@ module.exports = function registerWatchingRoutes(ctx) {
     const t = Date.now();
     const streams = [...meter.streams.values()]
       .map((s) => ({
-        key: s.key,
         username: s.username,
         title: s.title,
         kind: s.kind,
@@ -102,8 +105,28 @@ module.exports = function registerWatchingRoutes(ctx) {
       streams,
       viewers,
       limits: { maxMbps: videoLimits().maxMbps },
+      ...history(),
     });
   });
+
+  /** What the Streams page keeps through restarts: the last 30 days, and this round. */
+  function history() {
+    const days = streamHistory.days();
+    const busiest = days.reduce((b, d) => (d.peakBps > b.bps ? { bps: d.peakBps, at: d.peakAt } : b), {
+      bps: 0,
+      at: null,
+    });
+    const w = currentWeek();
+    const round = streamHistory.round(w);
+    if (round && round.movieId) {
+      const m = getMovie(round.movieId);
+      round.movie = m ? { id: m.id, title: m.title, year: m.year } : null;
+      round.readyAt = w.ready_at || w.picked_at || null;
+      const end = roundEndMs(w);
+      round.endsAt = end ? new Date(end).toISOString() : null;
+    }
+    return { days, sent30: days.reduce((n, d) => n + d.bytes, 0), busiest, round };
+  }
 
   app.get('/stream/:id', auth, (req, res) => {
     const m = movieForMedia(req);
@@ -169,6 +192,22 @@ module.exports = function registerWatchingRoutes(ctx) {
     if (!hlsLib) throw new HttpError(404, 'hls.js is not installed');
     res.sendFile(hlsLib, { headers: { 'Cache-Control': 'public, max-age=604800' } });
   });
+
+  // a poster from the movie database, through the app (see posters.js)
+  app.get(
+    '/img/poster',
+    auth,
+    ah(async (req, res) => {
+      let p;
+      try {
+        p = await posters.get(String(req.query.u || ''));
+      } catch {
+        throw new HttpError(404, 'No poster');
+      }
+      res.set('Cache-Control', 'private, max-age=2592000'); // 30 days: posters don't change
+      res.type(p.type).sendFile(p.file);
+    }),
+  );
 
   app.get('/poster/:id', auth, (req, res) => {
     const m = movieForMedia(req);

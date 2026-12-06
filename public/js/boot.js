@@ -27,6 +27,7 @@ export async function boot() {
 export function needLogin() {
   let signedOut = false;
   signedOut = sessionStore.get('vhs-signed-out') === '1';
+  if (sessionStore.get('vhs-left') === '1') return renderAuth('left');
   if (signedOut) return renderAuth('signedout');
   if (/[?&]signed_in=1/.test(location.search)) return renderAuth('loop');
   location.replace('/auth/login');
@@ -38,6 +39,7 @@ async function start() {
     return needLogin();
   }
   sessionStore.remove('vhs-signed-out');
+  sessionStore.remove('vhs-left');
   history.replaceState(null, '', location.pathname + location.hash);
   $('#top').classList.remove('hidden');
   $('#meName').textContent = state.me.username;
@@ -57,11 +59,13 @@ function renderAuth(note) {
   $('#top').classList.add('hidden');
   const name = esc(state.cfg.authName || 'Authentik');
   const msg =
-    note === 'signedout'
-      ? `<p class="muted mt-0">You're signed out.</p>`
-      : note === 'loop'
-        ? `<p class="error mt-0">You signed in, but this site couldn't keep you signed in. Ask the admin to check that PUBLIC_URL matches the address in your browser's address bar, and that cookies are allowed.</p>`
-        : '';
+    note === 'left'
+      ? `<p class="muted mt-0">You've left the club. Thanks for watching with us. You can sign in again any time to rejoin.</p>`
+      : note === 'signedout'
+        ? `<p class="muted mt-0">You're signed out.</p>`
+        : note === 'loop'
+          ? `<p class="error mt-0">You signed in, but this site couldn't keep you signed in. Ask the admin to check that PUBLIC_URL matches the address in your browser's address bar, and that cookies are allowed.</p>`
+          : '';
   view.innerHTML = `
       <div class="auth">
         ${CASSETTE}

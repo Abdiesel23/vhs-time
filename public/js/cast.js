@@ -43,6 +43,8 @@ function loadCastSdk() {
     };
     const s = document.createElement('script');
     s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+    // never tell Google which site asked (the Referrer-Policy header already does this; this holds even if a proxy drops it)
+    s.referrerPolicy = 'no-referrer';
     s.onerror = () => {
       clearTimeout(t);
       castFw = null;

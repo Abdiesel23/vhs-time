@@ -189,7 +189,7 @@ const tmdbSrv = realCreate((req, res) => {
   assert.equal(a1.runtime, 117);
   assert.equal(a1.rating, 8.5);
   assert.equal(a1.year, 1979);
-  assert.match(a1.posterUrl, /^https:/);
+  assert.equal(a1.posterUrl, `/img/poster?u=${encodeURIComponent('https://m.media-amazon.com/images/alien.jpg')}`); // OMDb's poster, through the app
   assert.equal(r.body.results[1].runtime, null);
   assert.equal(r.body.results[1].overview, '');
   assert.equal(r.body.results[1].rating, null);

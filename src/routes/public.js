@@ -1,7 +1,15 @@
 'use strict';
 // Health check (for Docker) and the settings the sign-in page needs.
 const db = require('../db');
-const { AUTO_CLEANUP, CLUB_NAME, INTERVAL_DAYS, KEEP_ROUNDS, PROVIDER_NAME, REACTIONS } = require('../config');
+const {
+  AUTO_CLEANUP,
+  CLUB_NAME,
+  INTERVAL_DAYS,
+  KEEP_ROUNDS,
+  LEAVE_URL,
+  PROVIDER_NAME,
+  REACTIONS,
+} = require('../config');
 
 module.exports = function registerPublicRoutes(ctx) {
   const { app, notifier } = ctx;
@@ -22,6 +30,7 @@ module.exports = function registerPublicRoutes(ctx) {
       reactions: REACTIONS,
       intervalDays: INTERVAL_DAYS,
       authName: PROVIDER_NAME,
+      leaveDeletesAccount: !!LEAVE_URL, // so the Leave button can say what happens
       voteHours: notifier.timing().voteHours,
       keepRounds: AUTO_CLEANUP ? KEEP_ROUNDS : 0,
     }),

@@ -5,7 +5,7 @@ const { genreByName } = require('../tmdb');
 const { HttpError, ah, rateLimit } = require('../web');
 
 module.exports = function registerSearchRoutes(ctx) {
-  const { app, auth, currentWeek, libraryMounted, movieInfo, radarr } = ctx;
+  const { app, auth, currentWeek, libraryMounted, movieInfo, posters, radarr } = ctx;
 
   /**
    * Which movies Radarr already has a file for, so search results can say "In library - ready sooner" (those are
@@ -64,7 +64,7 @@ module.exports = function registerSearchRoutes(ctx) {
             : 'Movie search is not set up yet. An admin needs to set it up in Settings.',
         );
       }
-      const used = db.prepare('SELECT tmdb_id, imdb_id FROM movies').all();
+      const used = db.prepare('SELECT tmdb_id, imdb_id FROM movies WHERE used = 1').all(); // only movies the club picked
       const watched = new Set(
         [
           ...used.map((k) => k.tmdb_id && `tmdb:${k.tmdb_id}`),
@@ -80,6 +80,7 @@ module.exports = function registerSearchRoutes(ctx) {
         fellBack: req.user.is_admin && r.fellBack ? r.fellBack : null, // admins are told when another source is standing in
         results: r.results.map(({ genreIds, ...m }) => ({
           ...m,
+          posterUrl: posters.local(m.posterUrl), // through the app, never straight from the movie database
           state: watched.has(m.ref) || (m.imdbId && watched.has(`imdb:${m.imdbId}`)) ? 'watched' : '',
           inLibrary: !!(lib && ((m.tmdbId && lib.tmdb.has(m.tmdbId)) || (m.imdbId && lib.imdb.has(m.imdbId)))),
         })),

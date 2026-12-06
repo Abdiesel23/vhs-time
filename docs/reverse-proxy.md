@@ -29,9 +29,11 @@ Behind a proxy, every request seems to come from the proxy. Two settings in `.en
 | Cloudflare Tunnel straight to the app | `TRUST_PROXY=true` and `REAL_IP_HEADER=cf-connecting-ip` |
 | Cloudflare Tunnel to a proxy, then the app | what that proxy needs (row 1 or 2), with the proxy set up to trust Cloudflare (below) |
 
-**Check it:** open **Settings > Status > Visitor addresses** from a phone on mobile data (not your home Wi-Fi). It should show the phone's public address.
-- **A private address** (192.168…, 10…, 172.16–31…): the app sees the proxy. Set `TRUST_PROXY`, or use a higher hop count.
-- **A Cloudflare address**: the app sees Cloudflare. Set `REAL_IP_HEADER` as in the table.
+**Check it:** open **Settings > Status > Visitor addresses** from a phone on mobile data (not your home Wi-Fi). It says what kind of address the app sees (never the address itself), and should say **a public address**.
+- **A private network address** (192.168…, 10…, 172.16–31…): the app sees the proxy. Set `TRUST_PROXY`, or use a higher hop count.
+- **One of Cloudflare's addresses**: the app sees Cloudflare. Set `REAL_IP_HEADER` as in the table.
+
+The app only uses addresses in the moment, to limit how fast one visitor can send requests and to tell TV links' places apart. It never saves them, writes them to its log, or shows them. (Your reverse proxy and Cloudflare keep their own logs, which you control there.)
 
 > **Upgrading from 1.0?** Version 1.0 read Cloudflare's `CF-Connecting-IP` header automatically whenever `TRUST_PROXY` was on. That header can be faked by anyone who reaches your proxy without going through Cloudflare, so it's now only read when you ask for it with `REAL_IP_HEADER`.
 

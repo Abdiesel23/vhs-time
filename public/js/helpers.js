@@ -60,7 +60,7 @@ export function modal(html, onSubmit, opts = {}) {
   const dlg = document.createElement('dialog');
   if (opts.wide) dlg.className = 'wide';
   dlg.innerHTML = `<form method="dialog">${html}<div class="error" id="merr"></div>
-      <div class="row end">${opts.required ? '' : `<button type="button" data-close>${opts.cancel || 'Cancel'}</button>`}${onSubmit ? `<button class="primary">${opts.submit || 'Save'}</button>` : ''}</div></form>`;
+      <div class="row end">${opts.required ? '' : `<button type="button" data-close>${opts.cancel || 'Cancel'}</button>`}${onSubmit ? `<button class="${opts.danger ? 'danger' : 'primary'}">${opts.submit || 'Save'}</button>` : ''}</div></form>`;
   document.body.append(dlg);
   if (opts.required)
     dlg.addEventListener('cancel', (e) => e.preventDefault()); // the welcome questions can't be dismissed with Esc

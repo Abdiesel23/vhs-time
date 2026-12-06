@@ -147,6 +147,7 @@ for (const [col, ddl] of [
   ['voting_since', 'TEXT'],
   ['vote_reminded_at', 'TEXT'],
   ['watch_night2', 'TEXT'],
+  ['ready_at', 'TEXT'], // when the movie became ready to watch
 ] /* the genre vote's own clock (re-runs restart it) */) {
   if (!weekCols.includes(col)) db.exec(`ALTER TABLE weeks ADD COLUMN ${col} ${ddl}`);
 }
@@ -198,7 +199,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS cast_passes (
   created_at  TEXT NOT NULL,
   expires_at  INTEGER NOT NULL,           -- ms since 1970
   revoked     INTEGER NOT NULL DEFAULT 0,
-  ips         TEXT NOT NULL DEFAULT '[]', -- addresses that have played it
+  ips         TEXT NOT NULL DEFAULT '[]', -- no longer used: places are counted in memory, no addresses are saved
   last_used   INTEGER,
   device      TEXT NOT NULL DEFAULT ''
 )`);
@@ -227,6 +228,31 @@ db.exec(`CREATE TABLE IF NOT EXISTS fetches (
     .map((c) => c.name);
   if (!fetchCols.includes('search_cmd')) db.exec('ALTER TABLE fetches ADD COLUMN search_cmd INTEGER'); // Radarr's id for the last search we asked for
 }
+// Streaming history for the Streams page (see stream-history.js): data sent per day, kept 30 days
+db.exec(`CREATE TABLE IF NOT EXISTS stream_days (
+  day         TEXT PRIMARY KEY,           -- YYYY-MM-DD in the club's time zone
+  bytes       INTEGER NOT NULL DEFAULT 0,
+  peak_bps    INTEGER NOT NULL DEFAULT 0, -- the day's busiest minute
+  peak_at     TEXT
+)`);
+// ...and who streamed what in the current round (older rounds are cleared out)
+db.exec(`CREATE TABLE IF NOT EXISTS stream_sessions (
+  id          INTEGER PRIMARY KEY,
+  stream_key  TEXT NOT NULL,              -- a hash of member, movie and device (or the TV link), to continue a session
+  week_id     INTEGER,
+  movie_id    INTEGER,
+  user_id     INTEGER,
+  username    TEXT NOT NULL DEFAULT '',
+  title       TEXT NOT NULL DEFAULT '',
+  kind        TEXT NOT NULL DEFAULT 'browser', -- browser | tv
+  device      TEXT NOT NULL DEFAULT '',
+  qualities   TEXT NOT NULL DEFAULT '',
+  started_at  TEXT NOT NULL,
+  last_at     TEXT NOT NULL,
+  bytes       INTEGER NOT NULL DEFAULT 0
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_week ON stream_sessions(week_id)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_key ON stream_sessions(stream_key, last_at)');
 db.exec('DROP TABLE IF EXISTS invites');
 
 module.exports = db;

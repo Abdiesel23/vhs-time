@@ -4,7 +4,7 @@ const db = require('../db');
 const { HttpError } = require('../web');
 
 module.exports = function registerMembersRoutes(ctx) {
-  const { adminOnly, app, auth, broadcastState, currentWeek, getUser, io, ok, reconcile } = ctx;
+  const { adminOnly, app, auth, getUser, ok, removeMember } = ctx;
 
   app.patch('/api/members/:id', auth, adminOnly, (req, res) => {
     const u = getUser(req.params.id);
@@ -27,22 +27,8 @@ module.exports = function registerMembersRoutes(ctx) {
     const u = getUser(req.params.id);
     if (!u) throw new HttpError(404, 'Member not found');
     if (u.id === req.user.id) throw new HttpError(400, "You can't remove yourself");
-    const w = currentWeek();
-    db.transaction(() => {
-      if (w && w.picker_id === u.id && w.status === 'picking')
-        db.prepare('UPDATE weeks SET picker_locked = 0, turn_user_id = NULL WHERE id = ?').run(w.id); // the turn moves on
-      db.prepare('UPDATE weeks SET turn_user_id = NULL WHERE turn_user_id = ?').run(u.id);
-      // explicit deletes: databases created before the foreign-key cascades existed don't have them
-      for (const t of ['push_subs', 'cast_passes', 'genre_votes', 'week_skips', 'reviews', 'positions', 'sessions'])
-        db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(u.id);
-      db.prepare('UPDATE chat SET user_id = NULL WHERE user_id = ?').run(u.id);
-      db.prepare('UPDATE weeks SET picker_id = NULL WHERE picker_id = ?').run(u.id);
-      db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
-    })();
-    for (const sock of io.sockets.sockets.values()) if (sock.user && sock.user.id === u.id) sock.disconnect(true);
+    removeMember(u);
     console.log(`${req.user.username} removed ${u.username} from the club.`);
-    reconcile();
-    broadcastState();
     ok(res);
   });
 

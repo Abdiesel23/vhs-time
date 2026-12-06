@@ -14,6 +14,9 @@ const COOKIE_SECURE = process.env.COOKIE_SECURE
 const SESSION_HOURS = Math.max(1, Number(process.env.SESSION_HOURS) || 12); // short on purpose: removing someone in Authentik cuts them off within this window
 const INTERVAL_DAYS = Math.max(1, Math.round(Number(process.env.CLUB_INTERVAL_DAYS) || 14)); // a movie every two weeks
 const PROVIDER_NAME = process.env.OIDC_PROVIDER_NAME || 'Authentik';
+// Where a member who leaves the club is sent to delete their sign-in account too (e.g. an Authentik unenrollment
+// flow). Optional; only a web address is accepted.
+const LEAVE_URL = /^https?:\/\/\S+$/i.test((process.env.LEAVE_URL || '').trim()) ? process.env.LEAVE_URL.trim() : '';
 const ADMIN_GROUP = (process.env.OIDC_ADMIN_GROUP || '').trim();
 // Suggested watch night: alternates Thursday / Friday at this hour, in the club's time zone.
 const CLUB_TZ = schedule.validZone(process.env.CLUB_TIMEZONE || '') ? process.env.CLUB_TIMEZONE : 'UTC';
@@ -89,6 +92,7 @@ module.exports = {
   SESSION_HOURS,
   INTERVAL_DAYS,
   PROVIDER_NAME,
+  LEAVE_URL,
   ADMIN_GROUP,
   CLUB_TZ,
   WATCH_HOUR,

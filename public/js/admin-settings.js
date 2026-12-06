@@ -153,12 +153,12 @@ function visitorTileHTML(v) {
   const badge = (ok, t) => `<span class="badge ${ok ? 'good' : 'late'}">${t}</span>`;
   const code = (t) => `<code>${esc(t)}</code>`;
   if (v.cloudflareAddr) {
-    return `${badge(false, 'Check setup')}<p class="small">The app sees you as <b>${esc(v.ip)}</b>, which is one of Cloudflare's addresses, so every member looks the same. ${!v.trustProxy ? `Set ${code('TRUST_PROXY=true')} and ` : ''}set ${code('REAL_IP_HEADER')} in ${code('.env')}: ${code('x-real-ip')} behind Nginx Proxy Manager, or ${code('cf-connecting-ip')} if Cloudflare connects to the app directly. See docs/reverse-proxy.md.</p>`;
+    return `${badge(false, 'Check setup')}<p class="small">The app sees you at <b>one of Cloudflare's addresses</b>, so every member looks the same. ${!v.trustProxy ? `Set ${code('TRUST_PROXY=true')} and ` : ''}set ${code('REAL_IP_HEADER')} in ${code('.env')}: ${code('x-real-ip')} behind Nginx Proxy Manager, or ${code('cf-connecting-ip')} if Cloudflare connects to the app directly. See docs/reverse-proxy.md.</p>`;
   }
   if (v.private) {
-    return `${badge(false, 'Check setup')}<p class="small">The app sees you as <b>${esc(v.ip)}</b>, a private network address. If you're on your home network, that's expected: check again from a phone on mobile data. If it's still private there, the app sees every member as the same address. ${v.trustProxy ? `Set ${code('REAL_IP_HEADER')} (see docs/reverse-proxy.md), or add your other proxy hops to ${code('TRUST_PROXY')} (e.g. ${code('2')}).` : `Set ${code('TRUST_PROXY=true')} in ${code('.env')}.`}</p>`;
+    return `${badge(false, 'Check setup')}<p class="small">The app sees you at <b>a private network address</b>. If you're on your home network, that's expected: check again from a phone on mobile data. If it's still private there, the app sees every member as the same address. ${v.trustProxy ? `Set ${code('REAL_IP_HEADER')} (see docs/reverse-proxy.md), or add your other proxy hops to ${code('TRUST_PROXY')} (e.g. ${code('2')}).` : `Set ${code('TRUST_PROXY=true')} in ${code('.env')}.`}</p>`;
   }
-  return `${badge(true, 'Working')}<p class="small muted">The app sees you as ${esc(v.ip)}${v.viaCloudflare ? ', through Cloudflare' : ''}${v.realIpHeader ? ` (from ${code(v.realIpHeader)})` : ''}. Each member is told apart correctly.</p>`;
+  return `${badge(true, 'Working')}<p class="small muted">The app sees you at a public address${v.viaCloudflare ? ', through Cloudflare' : ''}${v.realIpHeader ? ` (from ${code(v.realIpHeader)})` : ''}. Each member is told apart correctly.</p>`;
 }
 export async function loadStatus() {
   try {

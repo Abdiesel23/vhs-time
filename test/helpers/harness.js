@@ -174,7 +174,7 @@ const realSI = global.setInterval;
 global.setInterval = (...a) => {
   const t = realSI(...a);
   if (t.unref) t.unref();
-  intervals.push(t);
+  intervals.push({ t, fn: a[0], ms: a[1] });
   return t;
 };
 require(path.join(ROOT, 'server.js'));
@@ -319,4 +319,6 @@ function call(user, method, url, body, extraHeaders) {
     next();
   });
 }
-module.exports = { call, addUser, db, sent, tmp, ROOT, routes };
+/** Runs every repeating job the server set up with this period now, as if that much time had passed (e.g. tick(60_000)). */
+const tick = (ms) => Promise.all(intervals.filter((i) => i.ms === ms).map((i) => i.fn()));
+module.exports = { call, addUser, db, sent, tmp, ROOT, routes, tick };

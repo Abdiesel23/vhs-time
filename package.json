@@ -1,6 +1,6 @@
 {
   "name": "vhs-time",
-  "version": "1.2.3",
+  "version": "1.6.2",
   "description": "VHS Time (Vote on genres, Handpick movies, Stream): a self-hosted movie club with genre voting, rotating picks, watch-together, reviews.",
   "license": "MIT",
   "private": true,

@@ -75,7 +75,7 @@ module.exports = function registerMessagesRoutes(ctx) {
   const pushPeople = () =>
     db
       .prepare(
-        'SELECT u.id, u.username, u.away, (SELECT COUNT(*) FROM push_subs p WHERE p.user_id = u.id) devices FROM users u ORDER BY u.turn_order, u.id',
+        'SELECT u.id, u.username, u.away, u.away_until, (SELECT COUNT(*) FROM push_subs p WHERE p.user_id = u.id) devices FROM users u ORDER BY u.turn_order, u.id',
       )
       .all();
 
@@ -83,7 +83,13 @@ module.exports = function registerMessagesRoutes(ctx) {
     const rows = pushPeople();
     res.json({
       all: rows.filter((u) => u.devices && !u.away).map((u) => u.id),
-      members: rows.map((u) => ({ id: u.id, username: u.username, devices: u.devices, away: !!u.away })),
+      members: rows.map((u) => ({
+        id: u.id,
+        username: u.username,
+        devices: u.devices,
+        away: !!u.away,
+        awayUntil: u.away ? u.away_until || null : null,
+      })),
     });
   });
 
@@ -103,13 +109,13 @@ module.exports = function registerMessagesRoutes(ctx) {
       if (!['all', 'selected'].includes(b.audience)) throw new HttpError(400, 'Choose who to send it to');
       const pick = new Set((Array.isArray(b.userIds) ? b.userIds : []).map(Number));
       const ids = pushPeople()
-        .filter((u) => u.devices && (b.audience === 'all' ? !u.away : pick.has(u.id)))
+        .filter((u) => u.devices && !u.away && (b.audience === 'all' || pick.has(u.id))) // a break turns them off
         .map((u) => u.id);
       if (!ids.length)
         throw new HttpError(
           400,
           b.audience === 'selected'
-            ? 'None of them have notifications turned on'
+            ? 'None of them have notifications turned on (or they are on a break)'
             : 'Nobody has notifications turned on yet',
         );
       const r = await push.send(ids, {

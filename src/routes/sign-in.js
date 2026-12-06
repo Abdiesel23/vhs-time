@@ -74,7 +74,7 @@ module.exports = function registerSignInRoutes(ctx) {
         const claims = await oidc.finish({ code: String(code), verifier: p.verifier, nonce: p.nonce });
         if (ADMIN_GROUP && !Array.isArray(claims.groups))
           console.warn(
-            `The sign-in for ${claims.preferred_username || claims.sub} had no "groups" claim, so they are not an admin. In Authentik, make sure the application's scopes include the "profile" mapping.`,
+            `The sign-in for ${claims.preferred_username || claims.sub} had no "groups" claim, so they are not an admin. Authentik sends groups with the "profile" scope mapping; Authelia and Pocket ID need the "groups" scope allowed for this client (see docs/authentication.md).`,
           );
         const { user, created } = memberStore.signIn(claims);
         createSession(res, user.id);

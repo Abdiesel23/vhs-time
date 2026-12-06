@@ -17,7 +17,7 @@ import { $, $$, api, ask, esc, modal, plural, post, sessionStore, toast } from '
 import { fillFileSelect, readyNote, reviewsHTML, runSearch, snForm } from './home.js';
 import { updateInstallUI } from './install.js';
 import { renderLibrary } from './library.js';
-import { prefsFieldsHTML, savePrefs } from './my-settings.js';
+import { fmtDay, prefsFieldsHTML, savePrefs } from './my-settings.js';
 import { installHTML } from './notifications.js';
 import { setMode } from './party.js';
 import { refresh } from './realtime.js';
@@ -264,12 +264,37 @@ export const actions = {
     toast('Welcome back!', 'ok');
   },
   mySettings() {
+    const leave = state.me.isAdmin
+      ? ''
+      : `<div class="leave-club"><h4 class="mb-1">Leave the club</h4>
+          <p class="muted small mt-0">Removes you from the club: your reviews, votes, saved spots and devices are deleted.${state.cfg.leaveDeletesAccount ? ` You'll then be taken to ${esc(state.cfg.authName || 'the sign-in page')} to delete your sign-in account too, so you can sign up again from scratch later.` : ' You can sign in again any time to rejoin.'}</p>
+          <button type="button" class="danger sm" data-act="leaveClub">Leave the club...</button></div>`;
     modal(
-      `<h3 class="mt-0">My settings</h3>${prefsFieldsHTML(false)}${installHTML()}`,
+      `<h3 class="mt-0">My settings</h3>${prefsFieldsHTML(false)}${installHTML()}${leave}`,
       async (d) => {
         if (!(await savePrefs(d))) toast('Saved', 'ok');
       },
       { wide: true },
+    );
+  },
+  leaveClub() {
+    $$('dialog[open]').forEach((d) => d.close());
+    modal(
+      `<h3 class="mt-0">Leave ${esc(state.cfg.clubName || 'the club')}?</h3>
+       <p class="muted">Your reviews, scores, votes, saved spots and devices are deleted, and you're signed out. This can't be undone.${state.cfg.leaveDeletesAccount ? ` Next, ${esc(state.cfg.authName || 'the sign-in page')} will ask you to confirm deleting your sign-in account.` : ''}</p>
+       <label>Type <b>leave</b> to confirm<input name="confirm" autocomplete="off" required></label>`,
+      async (d) => {
+        if (
+          String(d.confirm || '')
+            .trim()
+            .toLowerCase() !== 'leave'
+        )
+          throw new Error('Type "leave" to confirm');
+        const r = await post('/api/me/leave', { confirm: d.confirm });
+        sessionStore.set('vhs-left', '1');
+        location.href = r.leaveUrl || '/';
+      },
+      { submit: 'Leave the club', danger: true },
     );
   },
   async setPicker() {
@@ -507,13 +532,25 @@ export const actions = {
   },
   async pushMembers() {
     const a = await api('/api/admin/push/audience');
-    const off = a.members.filter((m) => !m.devices).map((m) => m.username);
+    const off = a.members.filter((m) => !m.devices && !m.away).map((m) => m.username);
+    // Every name says on or off. A break turns notifications off until it ends.
+    const status = (m) =>
+      m.away
+        ? m.awayUntil
+          ? `notifications off until ${fmtDay(m.awayUntil)}`
+          : 'notifications off, on a break'
+        : m.devices > 1
+          ? `notifications on, ${m.devices} devices`
+          : m.devices
+            ? 'notifications on'
+            : 'notifications off';
+    const canPick = (m) => m.devices && !m.away;
     modal(
       `<h3 class="mt-0">Notify members</h3>
         <fieldset class="choice"><legend>Send to</legend>
-          <label class="check"><input type="radio" name="audience" value="all" checked> <span>Everyone with notifications on <span class="muted">(${a.all.length}, not counting anyone on a break)</span></span></label>
+          <label class="check"><input type="radio" name="audience" value="all" checked> <span>Everyone with notifications on <span class="muted">(${a.all.length})</span></span></label>
           <label class="check"><input type="radio" name="audience" value="selected"> <span>Choose members...</span></label>
-          <div id="pushPick" class="email-pick hidden">${a.members.map((m) => `<label class="check"><input type="checkbox" value="${m.id}" ${m.devices ? '' : 'disabled'}> ${esc(m.username)}${m.devices ? (m.devices > 1 ? ` <span class="muted small">(${m.devices} devices)</span>` : '') : ' <span class="muted small">(notifications off)</span>'}${m.away ? ' <span class="muted small">(on a break)</span>' : ''}</label>`).join('')}</div>
+          <div id="pushPick" class="email-pick hidden">${a.members.map((m) => `<label class="check"><input type="checkbox" value="${m.id}" ${canPick(m) ? '' : 'disabled'}> ${esc(m.username)} <span class="muted small">(${esc(status(m))})</span></label>`).join('')}</div>
         </fieldset>
         <div class="field"><label for="pTitle">Title</label><input id="pTitle" name="title" maxlength="80" required placeholder="e.g. Movie night moved to Saturday"></div>
         <div class="field"><label for="pBody">Message</label><textarea id="pBody" name="body" rows="3" maxlength="300" required></textarea>
