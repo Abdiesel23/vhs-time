@@ -38,6 +38,12 @@ function mailFromEnv(env = process.env) {
 
 /**
  * @param {object} o
+ * @param {{ get: Function, getSecret: Function, hasSecret: Function }} o.settings the admin's saved settings (mail
+ *   server, timing), used when SMTP_HOST isn't set in .env
+ * @param {(config: object, pass: string) => object} [o.makeTransport] builds the mail sender (tests pass a fake one);
+ *   nodemailer when left out
+ * @param {Console} [o.log] where warnings go
+ * @param {Record<string, string | undefined>} [o.env] the environment to read the SMTP_ settings from
  * @param {string} [o.publicUrl] the club's address, for the "turn off these emails" link at the end of each email
  */
 function createNotifier({ settings, makeTransport, log = console, env = process.env, publicUrl = '' } = {}) {

@@ -14,8 +14,12 @@ jobs:
           node-version: 22
       - name: Install ffmpeg (the video tests use it)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Install dev tools
-        run: npm install --ignore-scripts --no-audit --no-fund
+      # npm ci installs exactly what package-lock.json says, the same versions the Docker build uses. It stops with an
+      # error if the lock file is missing or doesn't match package.json (make a new one: docs/releasing.md).
+      - name: Install the packages (exact versions from package-lock.json)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the database driver (for the real-server test)
+        run: npm rebuild better-sqlite3
       - run: npm run lint
       - run: npm run format:check
       - run: npm test

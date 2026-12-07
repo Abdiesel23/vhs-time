@@ -10,7 +10,9 @@ class HttpError extends Error {
     this.status = status;
   }
 }
-const err = (res, status, msg) => res.status(status).json({ error: msg });
+// Express 5's res.status() throws unless it gets a whole number from 100 to 999, so anything else becomes a 500
+const httpStatus = (s) => (Number.isInteger(s) && s >= 100 && s <= 999 ? s : 500);
+const err = (res, status, msg) => res.status(httpStatus(status)).json({ error: msg });
 const ah = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next); // async route wrapper
 const now = () => new Date().toISOString();
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -128,4 +130,5 @@ module.exports = {
   cloudflareIp,
   privateIp,
   fromOurSite,
+  httpStatus,
 };

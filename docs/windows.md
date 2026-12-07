@@ -32,7 +32,7 @@
    docker compose up -d --build
    ```
 
-6. Open `http://localhost:3000` to check it, then add HTTPS with a reverse proxy or a Cloudflare Tunnel ([reverse-proxy.md](reverse-proxy.md)).
+6. Open `http://localhost:3000` to check it, then add HTTPS with a reverse proxy ([reverse-proxy.md](reverse-proxy.md)).
 
 The user and group settings (`PUID`/`PGID`) don't matter on Windows.
 

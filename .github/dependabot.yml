@@ -1,0 +1,34 @@
+# Dependabot: GitHub opens a pull request when something the app uses has a newer version, and the CI tests run on it.
+# How to handle them (and keep them when you copy in a new release) is in docs/releasing.md, "Dependabot updates".
+version: 2
+updates:
+  # The app's packages. Only package-lock.json is updated, never package.json: the lock file is yours (made on your
+  # PC, not in the release zip), so a merged update isn't undone by the next release. It also means no major
+  # versions (like Express 4 -> 5): those need a package.json change and are done on purpose, as their own release.
+  # Security fixes still come as their own pull requests, straight away.
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'quarterly'
+    versioning-strategy: 'lockfile-only'
+    groups:
+      packages:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+    commit-message:
+      prefix: 'packages'
+
+  # The steps in .github/workflows/ci.yml (checkout, setup-node). Every three months; this file is in the release zip, so see the
+  # note in docs/releasing.md before merging one.
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'quarterly'
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: 'ci'
+
+  # Not watched: the Docker base image. node:22-trixie-slim already gets every Node 22 and Debian fix on each
+  # rebuild; the only updates Dependabot could offer are Node major versions, which are a deliberate change.

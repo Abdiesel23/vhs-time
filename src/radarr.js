@@ -157,10 +157,23 @@ function createRadarr({ settings, fetchImpl = (...a) => fetch(...a), env = proce
       }
       throw new RadarrError(`Radarr answered with an error (${res.status})${detail ? `: ${detail}` : ''}`, res.status);
     }
+    // Read the reply before calling the connection good: an address that goes through a proxy or sign-in page answers
+    // "200 OK" with a web page, not Radarr's data
+    let data = null;
+    if (res.status !== 204) {
+      const text = await res.text();
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        last = { ok: false, at: new Date().toISOString(), error: "The address answered, but it isn't Radarr" };
+        throw new RadarrError(
+          `${c.url} answered, but not the way Radarr does${res.redirected ? ' (it sent us to another page, perhaps a sign-in page)' : ''}. Use Radarr's own address on your network, not one that goes through Authentik or another proxy, e.g. http://192.168.1.50:7878`,
+          502,
+        );
+      }
+    }
     last = { ...(last || {}), ok: true, at: new Date().toISOString(), error: '' };
-    if (res.status === 204) return null;
-    const text = await res.text();
-    return text ? JSON.parse(text) : null;
+    return data;
   }
 
   return {

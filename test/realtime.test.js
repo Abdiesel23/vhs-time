@@ -123,6 +123,7 @@ const tokens = new Map(viewers.map((u) => [u.token, db.prepare('SELECT * FROM us
 startRealtime({
   broadcastPresence: () => io.emit('presence', [...presence.keys()]),
   currentWeek: () => db.prepare('SELECT * FROM weeks ORDER BY id DESC LIMIT 1').get(),
+  getWeek: (id) => db.prepare('SELECT * FROM weeks WHERE id = ?').get(id),
   io,
   now: () => new Date().toISOString(),
   parties,

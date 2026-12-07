@@ -190,7 +190,7 @@ module.exports = function registerWatchingRoutes(ctx) {
 
   app.get('/vendor/hls.js', (req, res) => {
     if (!hlsLib) throw new HttpError(404, 'hls.js is not installed');
-    res.sendFile(hlsLib, { headers: { 'Cache-Control': 'public, max-age=604800' } });
+    res.sendFile(hlsLib, { dotfiles: 'allow', headers: { 'Cache-Control': 'public, max-age=604800' } });
   });
 
   // a poster from the movie database, through the app (see posters.js)
@@ -205,7 +205,7 @@ module.exports = function registerWatchingRoutes(ctx) {
         throw new HttpError(404, 'No poster');
       }
       res.set('Cache-Control', 'private, max-age=2592000'); // 30 days: posters don't change
-      res.type(p.type).sendFile(p.file);
+      res.type(p.type).sendFile(p.file, { dotfiles: 'allow' });
     }),
   );
 

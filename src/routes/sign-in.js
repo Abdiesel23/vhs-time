@@ -2,7 +2,7 @@
 // Sign-in with the OIDC provider (Authentik): login, callback, logout.
 const db = require('../db');
 const { ADMIN_GROUP, COOKIE_SECURE, PROVIDER_NAME } = require('../config');
-const { ah, parseCookies, rateLimit, sha } = require('../web');
+const { ah, httpStatus, parseCookies, rateLimit, sha } = require('../web');
 
 module.exports = function registerSignInRoutes(ctx) {
   const { SESSION_COOKIE, app, broadcastState, createSession, io, memberStore, oidc, reconcile, sessionToken } = ctx;
@@ -15,7 +15,7 @@ module.exports = function registerSignInRoutes(ctx) {
   }, 60_000).unref();
 
   function authPage(res, status, title, message) {
-    res.status(status).type('html')
+    res.status(httpStatus(status)).type('html')
       .send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escHtml(title)}</title><link rel="stylesheet" href="/style.css"></head><body><main style="max-width:30rem;margin:12vh auto;padding:0 1rem">
 <div class="card"><h2 style="margin-top:0">${escHtml(title)}</h2><p class="muted">${escHtml(message)}</p>

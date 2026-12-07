@@ -4,7 +4,7 @@ const db = require('../db');
 const { HttpError } = require('../web');
 
 module.exports = function registerMembersRoutes(ctx) {
-  const { adminOnly, app, auth, getUser, ok, removeMember } = ctx;
+  const { adminOnly, app, auth, getUser, ok, removeMember, unlockIfPicker } = ctx;
 
   app.patch('/api/members/:id', auth, adminOnly, (req, res) => {
     const u = getUser(req.params.id);
@@ -12,10 +12,7 @@ module.exports = function registerMembersRoutes(ctx) {
     const { active } = req.body || {};
     if (typeof active === 'boolean') {
       db.prepare('UPDATE users SET active = ? WHERE id = ?').run(active ? 1 : 0, u.id);
-      if (!active)
-        db.prepare('UPDATE weeks SET picker_locked = 0 WHERE picker_id = ? AND id = (SELECT MAX(id) FROM weeks)').run(
-          u.id,
-        );
+      if (!active) unlockIfPicker(u.id);
     }
     ok(res);
   });

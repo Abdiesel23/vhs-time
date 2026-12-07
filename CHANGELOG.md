@@ -6,6 +6,120 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.8.0 (2026-12-06)
+
+The app now runs on Express 5, the current version of the web framework it's built on. Express 4 is in its final, maintenance-only phase. Nothing members see changes.
+
+### Upgrade notes
+
+- **Make a new `package-lock.json` before you push** (the package list changed): in your GitHub folder, `npm install --package-lock-only --no-audit --no-fund`, then commit it with the release. Without it, GitHub's tests stop with an error saying `package.json` and `package-lock.json` are out of sync.
+- **Wait for GitHub's ✅ before updating the live app.** The real-server test (`test/real-stack.test.js`) is the one that runs real Express 5; the other tests use a stand-in for it.
+- Then Compose Down / Compose Up as usual: the Docker build installs Express 5 from the new lock file. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Changed
+
+- **Express 4 → 5** (`package.json`: `^5.1.0`). Every Express 5 change was checked against the code:
+  - nothing used the removed functions or old argument orders
+  - no route uses the changed path syntax (`*`, `?`, brackets)
+  - every place that reads a request body already handled it being missing
+  - query strings are only read as plain values
+  - cookies are cleared the Express 5 way
+- **Sending files from a hidden folder.** Express 5 refuses to send a file whose path goes through a folder starting with a dot (like `~/.local/...`). The app's own files (the video player script and posters) are now allowed, as videos and subtitles already were. That matters for installs outside Docker, whose data folder may be in a hidden folder.
+- **Error replies always use a valid status.** Express 5 throws if a reply's status isn't a whole number from 100 to 999. Error replies now fall back to 500 if one ever were, instead of turning into a second error.
+- The "address answered, but it isn't Radarr" error from 1.7.1 now uses status 502 ("the server behind this one gave a bad reply") instead of passing on Radarr's 200.
+- The test stand-in for Express now leaves a missing request body undefined, as Express 5 does, so all the tests run with that behaviour.
+
+- **Cloudflare Tunnel removed from the setup guides.** Cloudflare's terms prohibit streaming video through it, so it isn't practical for the app. The reverse-proxy guide now says so at the top, and that your sign-in provider can still sit behind a tunnel. The tunnel section, its rows in the visitor-address table, and its mentions in the README, `docs/authentication.md`, `docs/windows.md` and `.env.example` are gone. Cloudflare Access and the note about video over Cloudflare moved under "NPM behind Cloudflare's orange cloud".
+- **README: a new introduction** with how the club works step by step, what the app was designed for (a public site behind a real sign-in provider), notes on Tailscale and Cloudflare Tunnel, the setup I run, and that a GPU or Intel Quick Sync makes conversions much faster.
+
+### Added
+
+- `test/express5.test.js`: error replies with an invalid status become 500; a change sent with no body is handled.
+- The real-server test checks what Express 5 changed, against real Express 5 on GitHub:
+  - a change sent with no body at all
+  - an error thrown in an async route
+  - routes with a dot plus a query string
+  - the video player script being served
+  - HEAD requests
+  - signing out clearing the cookie
+
+---
+
+## 1.7.1 (2026-12-06)
+
+A tidy-up of the server's database code. Nothing members see has changed.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Changed
+
+- **Database questions asked in more than one place now have one shared, named function each**, instead of the same SQL typed out in several files. Each runs exactly the SQL it replaced.
+  - `rounds.js`: `getWeek`, `reviewStats` (a movie's average score), `voteCounts` (votes per genre), `skippersOf` (who skipped this round), `unlockPicker` and `unlockIfPicker` (stop holding the turn for a hand-picked picker).
+  - `videos.js`: `movieBrief` (title, year, poster and running time, for messages) and `prepFailed` (a conversion failed).
+  - `server.js`: `emailList('members' | 'admins')` (who gets an email).
+  - Places that typed out the existing `getMovie` and `getUser` lookups use them instead.
+- **Admin emails go to admins who aren't on a break first, everywhere.** The Radarr emails used to go out in no particular order; now they follow the same order as the "a movie was picked" email. Every admin with an email address still gets them, and a break still doesn't stop admin emails.
+- 186 database calls down to 165.
+- Two code comments that describe what a function takes were out of date and now match the code: the email sender's (`createNotifier` also takes the saved settings, a test mail sender, a log and the environment) and the Streams history's (what `currentWeek` returns).
+
+### Fixed
+
+- **Radarr could show as connected when it wasn't.** The connection was marked good before Radarr's reply was read, so an address that answers with a web page (for example one that goes through Authentik and lands on the sign-in page) showed as working, with the error "Unexpected token <". Now the reply is checked first, and the status and message say: "_address_ answered, but not the way Radarr does (it sent us to another page, perhaps a sign-in page). Use Radarr's own address on your network…". New test: `test/radarr-reply.test.js`.
+
+### Added
+
+- **A test that runs the real server** (`test/real-stack.test.js`). The other tests use stand-ins for Express, Socket.IO and the database driver; this one starts `server.js` for real with the real packages on a spare port, and checks:
+  - the page, its security headers and its content-tagged files
+  - how long browsers keep the static files (fonts, service worker, scripts)
+  - signed-out, unknown and cross-site requests refused
+  - broken and oversized request bodies refused
+  - a signed-in member's page state from the real database
+  - live connections allowed from the club's own site only
+  - a clean stop on a real stop signal, as on Compose Down
+
+  It runs on GitHub with every push. Without the packages installed it skips itself, except on GitHub, where that counts as a failure.
+- **A test of the graphics card commands** (`test/gpu-commands.test.js`). It checks the ffmpeg command the app writes for each card and level without needing a card: nothing runs, the test only asks what would run. That covers:
+  - NVIDIA "full", "tuned" and "plain"
+  - HDR tone mapping on the NVIDIA card and on the CPU
+  - Intel Quick Sync, AMD (VAAPI) and the CPU fallback
+  - in every converted video: stereo 320k sound, a keyframe every 2 seconds, starting before it finishes downloading
+  - bitrate limits, and wide films keeping their shape
+
+  The CI computers have no graphics card, so until now nothing checked these commands. A slip there wouldn't show as an error, just conversions quietly falling back to a slower level or the CPU. `createTranscoder` now also hands out `buildArgs` for this test; nothing about how conversion runs has changed.
+- **Dependabot** (`.github/dependabot.yml`): GitHub opens a pull request when a package has a newer minor or patch version (every three months, grouped into one), when there's a security fix (straight away), or when a GitHub Actions step used by CI has a new version (also every three months). Package updates change only `package-lock.json`, so a merged update isn't undone by the next release zip; major versions are left for deliberate releases. How to handle them: `docs/releasing.md`, "Dependabot updates".
+- **GitHub's tests install exactly the versions in `package-lock.json`** (`npm ci`), the same ones the Docker build uses; before, they could pick up newer versions than the container runs. If the lock file is missing or out of step with `package.json`, the tests now stop with a clear error instead of quietly using other versions.
+- **CI builds the database driver** (`npm rebuild better-sqlite3`), which the real-server test needs; the packages are still installed with `--ignore-scripts`.
+
+---
+
+## 1.7.0 (2026-12-06)
+
+A tidy-up of the server's code. **Nothing members or admins see has changed**: the same features, settings, pages and messages, working the same way.
+
+### Upgrade notes
+
+- **Nothing to change.** Replace the app files and Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Changed
+
+- **`server.js` is split into three new files**, so each part of the app has one obvious home. `server.js` went from about 1,880 lines to about 900 and now holds start-up, settings, sign-in checks, the clocks and the wiring.
+  - `src/rounds.js`: the club's rules, meaning voting, whose turn it is, the turn timer, watch nights, opening the watch room, ending a round, and the emails, phone notifications and Discord posts each of those sends.
+  - `src/videos.js`: a movie's file, meaning attaching it, getting it ready to play, subtitles, and deleting older picks' files.
+  - `src/page-state.js`: what each member's page shows.
+- The code was moved, not rewritten: every moved function is the same as before. The only new code is the hand-off between the two halves: when a conversion finishes, `videos.js` tells `rounds.js`, which opens the watch room if the club is waiting on that movie, as before.
+- README code map and the section list at the top of `server.js` updated to match.
+
+### Added
+
+- **Three test files for things the tests didn't check before**, to guard the split:
+  - `test/round-messages.test.js`: the pick reminder and "your turn was skipped" emails, the next picker's email, and the Discord post and calendar file when a second watch night is added.
+  - `test/video-files.test.js`: refusing a file outside the media folder or one already in use, a file that can't be converted (only admins see why), and a Radarr file converted, swapped in for the original, with the watch room opening and old leftover files swept.
+  - `test/route-context.test.js`: every name a route file takes from the context `server.js` hands it really is there (a missing one would otherwise only fail when that code runs), and nothing in the context goes unused.
+
+---
+
 ## 1.6.2 (2026-12-05)
 
 Visual tidy-up: the app's font is now bundled, and a few colors that should have matched now do.

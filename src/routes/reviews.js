@@ -4,7 +4,7 @@ const db = require('../db');
 const { HttpError, now } = require('../web');
 
 module.exports = function registerReviewsRoutes(ctx) {
-  const { app, auth, broadcastState, currentWeek, getMovie, posterUrl } = ctx;
+  const { app, auth, broadcastState, currentWeek, getMovie, posterUrl, reviewStats } = ctx;
 
   app.get('/api/movies/:id/reviews', auth, (req, res) => {
     const m = getMovie(req.params.id);
@@ -12,7 +12,7 @@ module.exports = function registerReviewsRoutes(ctx) {
     const w = currentWeek();
     const isCurrent = w && w.status === 'watching' && w.movie_id === m.id;
     const mine = db.prepare('SELECT 1 FROM reviews WHERE movie_id = ? AND user_id = ?').get(m.id, req.user.id);
-    const stats = db.prepare('SELECT AVG(rating) avg, COUNT(*) n FROM reviews WHERE movie_id = ?').get(m.id);
+    const stats = reviewStats(m.id);
     if (isCurrent && !mine) return res.json({ hidden: true, stats: { n: stats.n, avg: null } }); // no spoilers until this member has rated
     const reviews = db
       .prepare(

@@ -14,7 +14,7 @@ const LIVE_MS = 90e3; // matches "active" on the live view
 /**
  * @param {object} o
  * @param {import('better-sqlite3').Database} o.db
- * @param {() => object} o.currentWeek the newest round
+ * @param {() => ({ id: number } | undefined)} o.currentWeek the newest round (undefined before the first one)
  * @param {string} o.tz the club's time zone (days start at midnight there)
  */
 function createStreamHistory({ db, currentWeek, tz }) {

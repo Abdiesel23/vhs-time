@@ -7,7 +7,7 @@ const { CLUB_TZ, LEAVE_URL } = require('../config');
 const { HttpError } = require('../web');
 
 module.exports = function registerMeRoutes(ctx) {
-  const { SESSION_COOKIE, app, auth, ok, removeMember } = ctx;
+  const { SESSION_COOKIE, app, auth, ok, removeMember, unlockIfPicker } = ctx;
 
   app.put('/api/me/prefs', auth, (req, res) => {
     const b = req.body || {};
@@ -39,10 +39,7 @@ module.exports = function registerMeRoutes(ctx) {
     db.prepare(
       'UPDATE users SET onboarded = 1, active = ?, notify_email = ?, contact_email = ?, away = ?, away_until = ? WHERE id = ?',
     ).run(inRotation ? 1 : 0, notifyEmail ? 1 : 0, contactEmail, away ? 1 : 0, away ? awayUntil : null, req.user.id);
-    if (!inRotation || away)
-      db.prepare('UPDATE weeks SET picker_locked = 0 WHERE picker_id = ? AND id = (SELECT MAX(id) FROM weeks)').run(
-        req.user.id,
-      );
+    if (!inRotation || away) unlockIfPicker(req.user.id);
     ok(res);
   });
 

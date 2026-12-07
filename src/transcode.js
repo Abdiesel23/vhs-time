@@ -1107,7 +1107,8 @@ function createTranscoder({
     queued: Math.max(0, jobs.size - (activeId != null && jobs.has(activeId) ? 1 : 0)),
   });
 
-  return { probe, submit, cancel, remove, status, outDir, hwaccel };
+  // buildArgs is also handed out for test/gpu-commands.test.js: it only writes the ffmpeg command, nothing runs
+  return { probe, submit, cancel, remove, status, outDir, hwaccel, buildArgs };
 }
 
 module.exports = { gpuKind, createTranscoder, plan, summarize };

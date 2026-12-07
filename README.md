@@ -4,12 +4,27 @@
 > **H**andpick movies  
 > **S**tream
 
-A self-hosted movie club, themed like a neighborhood video-rental store. Every two weeks the club votes on a genre, one member picks a movie in it, the server gets the file and prepares it for streaming, and everyone watches in the browser, alone or together in sync, then rates and reviews it. The next round starts by itself.
+A self-hosted movie club, themed like a video-rental store. Every two weeks the club votes on a genre, one member picks a movie in it, the server gets the file and prepares it for streaming, and everyone watches in the browser, alone or together in sync, then rates and reviews it. The next round starts by itself.
+
+## The structure of the club
+
+1. Users vote on genres for a movie
+2. A user is selected to pick a movie from that genre (they take turns)
+3. The movie is loaded onto the server (either manually by admin or via Radarr integration)
+4. The movie is then converted to suitable format and quality for streaming to all users (quality can be adjusted by admin)
+5. The movie is then available to watch in a synced watch group and chat OR solo; afterwards they rate and review.
+6. The cycle starts again 2 weeks after the movie is picked; the previous cycle movie is available to still watch but is eventually cleaned up after the next cycle ends.
+
+This app was designed to be a public internet facing app with a https domain you own so that sign up is easily accessible. Made to be secure and easy to use. As such I've built this around the requirement of using a proper auth provider outside of the app (e.g Authentik) as I didn't want to be responsible for any vulnerabilities with auth.
+Future updates may have options to run without auth or with simple setups like Tailscale etc. (although Tailscale currently breaks TV casting unless the TV runs in the Tailscale network too). Cloudflare Tunnel will not work for the app itself because they restrict bandwidth and prohibit video streaming; your sign-in provider (e.g. Authentik) can run behind a Cloudflare Tunnel, just not VHS Time.
+
+For my setup I use Authentik + Nginx Proxy Manager but I have notes in this readme about using other setups.
+This app also performs best with a GPU or an Intel Quick Sync CPU for transcoding.
 
 <p align="center"><img src="screenshots/ready.jpg" alt="A round with its movie ready: watch nights, calendar invites, and watch with the group or solo"></p>
 <p align="center"><sub>A round with its movie ready: watch nights, calendar invites, and watch with the group or solo</sub></p>
 
-It runs as one Docker container (Node.js, SQLite, ffmpeg) on Unraid, Linux, a NAS or Windows. Sign-in goes through Authentik, Authelia, Pocket ID or another OpenID Connect provider.
+It runs as one Docker container (Node.js, SQLite, ffmpeg) on Unraid, Linux, a NAS or Windows. Sign-in goes through Authentik, Authelia, Pocket ID or another OpenID Connect provider. Should technically run with Node.js without Docker as well but I haven't tested that yet.
 
 *Screenshots use demo data.*
 
@@ -94,7 +109,7 @@ Everything else is optional and has a sensible default: a graphics card, your ex
 | [docs/unraid.md](docs/unraid.md) | Unraid with Compose Manager |
 | [docs/linux.md](docs/linux.md) | Linux, a VPS, Raspberry Pi, Synology and other NAS boxes |
 | [docs/windows.md](docs/windows.md) | Windows with Docker Desktop (or without Docker) |
-| [docs/reverse-proxy.md](docs/reverse-proxy.md) | HTTPS with Caddy, Nginx Proxy Manager, Traefik or a Cloudflare Tunnel; visitor addresses; turning proxy buffering off |
+| [docs/reverse-proxy.md](docs/reverse-proxy.md) | HTTPS with Caddy, Nginx Proxy Manager or Traefik; visitor addresses; turning proxy buffering off |
 | [docs/authentication.md](docs/authentication.md) | Authentik, Authelia, Pocket ID and other OIDC providers; forward auth with NPM, Traefik or Cloudflare Access |
 | [docs/gpu.md](docs/gpu.md) | NVIDIA, Intel Quick Sync and AMD graphics for faster conversions |
 | [RADARR.md](RADARR.md) | Fetching picked movies automatically with Radarr |
@@ -147,14 +162,14 @@ I run Authentik both in front of the club and inside it:
 
 - **Authentik at the front door, facing the internet.** The club sits behind my reverse proxy (Nginx Proxy Manager) with Authentik's forward auth, so nobody reaches the app at all until Authentik lets them in. Authentik handles everything about accounts:
   - onboarding new members (invitations and enrollment)
-  - passwords
+  - passwords (I use MFA only for logging in so I don't store passwords or make users have to remember one)
   - logging in and out
   - who is allowed in
 - **OIDC inside the app.** Past the front door, the app signs people in with the same Authentik over OIDC (the steps above). It takes one click ("Click to continue"), since they're already logged in to Authentik, and it's how the app learns who each person is. The first time someone comes through, the app creates their member record (username, email, admin or not) in its own database. Their votes, picks, reviews and settings are tied to that record.
 
 So Authentik decides *who gets in*, and OIDC lets the app *know who they are* and keep a member list. If you use forward auth too, leave `/cast/` outside it (see [Casting](#cast-to-tv-solo-only)) so TVs can play cast links.
 
-I run this same public copy on Unraid (Compose Manager), with an NVIDIA card. Everything specific to my server lives in my `.env`, never in the app files, so updating is just replacing the files:
+The env settings I adjust:
 
 ```
 CONTAINER_NAME=…           # my own container name
@@ -638,7 +653,7 @@ Set these in `.env` (see `.env.example`). Many of the app's settings can also be
 | `LIBRARY_PATH` | *(empty library folder in the data folder)* | Your main movie library, read-only, for Radarr copies |
 | `PUID`, `PGID`, `UMASK` | `99`, `100`, `002` | User, group and file mode the app runs with. `99:100` is Unraid's; use your own (usually `1000:1000`) on other Linux |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy (trusts one hop), or the number of proxy hops. Settings > Status > **Visitor addresses** shows whether it's working |
-| `REAL_IP_HEADER` | *(empty)* | A header your proxy fills with the visitor's address: `x-real-ip` for Nginx Proxy Manager, `cf-connecting-ip` for a Cloudflare Tunnel straight to the app. See [docs/reverse-proxy.md](docs/reverse-proxy.md) |
+| `REAL_IP_HEADER` | *(empty)* | A header your proxy fills with the visitor's address: `x-real-ip` for Nginx Proxy Manager. See [docs/reverse-proxy.md](docs/reverse-proxy.md) |
 | `COOKIE_SECURE` | *(auto)* | On automatically when `PUBLIC_URL` is https |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME`, `SMTP_SECURE` | *(empty)* | Email login; if set, the app's email settings are read-only |
 | `SETTINGS_KEY` | *(random file)* | Your own key for encrypting saved passwords |
@@ -666,7 +681,7 @@ The Dockerfile uses the lock file automatically when it's there. Every few month
 
 ## Security notes
 
-- **Use HTTPS.** Run it behind a reverse proxy or a tunnel, never exposed directly over plain HTTP. Forward WebSocket traffic too, which group watch and chat need. Then set `TRUST_PROXY=true` (and `REAL_IP_HEADER` where it applies). See [docs/reverse-proxy.md](docs/reverse-proxy.md).
+- **Use HTTPS.** Run it behind a reverse proxy, never exposed directly over plain HTTP. Forward WebSocket traffic too, which group watch and chat need. Then set `TRUST_PROXY=true` (and `REAL_IP_HEADER` where it applies). See [docs/reverse-proxy.md](docs/reverse-proxy.md).
 - **Backups hold secrets.** A backup from Settings includes the key that unlocks the passwords saved in the app. Store it like a password.
 - **Only let in people you trust.** Members can stream any movie the club has picked that's still on disk.
 - **Admin pages are checked on the server.** Every admin action and setting is refused for members (the admin screens are only hidden in the browser for tidiness), passwords and API keys saved in Settings are never sent back to the browser, even to admins, and members don't see other members' email addresses.
@@ -689,8 +704,12 @@ A Node.js server and a single-page web app, written as plain JavaScript (CommonJ
 
 ```
 entry.js            container start-up: fixes folder ownership as root, then runs the app as PUID:PGID
-server.js           the club itself: rounds, timers, page state, and wiring everything together
+server.js           start-up: settings, services, sign-in checks, the clocks, and wiring everything together
 src/
+  rounds.js         the club's rules: voting, whose turn it is, the turn timer, watch nights, ending a round,
+                    and the emails, phone notifications and Discord posts they send
+  videos.js         a movie's file: attaching it, getting it ready to play, subtitles, deleting old picks' files
+  page-state.js     what each member's page shows (GET /api/state)
   config.js         every setting read from .env
   web.js            request helpers: errors, rate limits, cookies, the visitor's address
   db.js             the SQLite database: tables, and new columns on update
@@ -726,7 +745,7 @@ npm run lint         # ESLint
 npm run format       # Prettier (npm run format:check only checks)
 ```
 
-The same three checks run on GitHub for every push and pull request (`.github/workflows/ci.yml`). The tests need no database or other services: the harness loads the real server with stand-ins for Express, Socket.IO, SQLite and email.
+The same three checks run on GitHub for every push and pull request (`.github/workflows/ci.yml`). The tests need no database or other services: the harness loads the real server with stand-ins for Express, Socket.IO, SQLite and email. One test, `test/real-stack.test.js`, instead starts the real server with the real packages, makes real requests and stops it, to catch what the stand-ins can't (start-up, shutdown, static files, request limits, package updates). It needs `npm install` (GitHub's CI does that) and skips itself when the packages aren't there.
 
 ---
 

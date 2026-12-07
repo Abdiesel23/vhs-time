@@ -1,6 +1,8 @@
 # Reverse proxy, HTTPS and visitor addresses
 
-VHS Time listens on plain HTTP (port 3000 in the container). Put it behind a reverse proxy or a tunnel that adds HTTPS. HTTPS is required for phone installs, notifications and casting.
+VHS Time listens on plain HTTP (port 3000 in the container). Put it behind a reverse proxy that adds HTTPS. HTTPS is required for phone installs, notifications and casting.
+
+**Not through a Cloudflare Tunnel.** Cloudflare's terms prohibit streaming video through it, so a tunnel isn't practical for the app itself. Your sign-in provider (Authentik, Authelia, Pocket ID…) is fine behind a Cloudflare Tunnel: it only serves sign-in pages, and the app talks to it like any other address.
 
 Whatever you use, the proxy has to:
 
@@ -26,8 +28,6 @@ Behind a proxy, every request seems to come from the proxy. Two settings in `.en
 |---|---|
 | Caddy, Traefik or nginx, no Cloudflare | `TRUST_PROXY=true` |
 | Nginx Proxy Manager, with or without Cloudflare's orange cloud | `TRUST_PROXY=true` and `REAL_IP_HEADER=x-real-ip` |
-| Cloudflare Tunnel straight to the app | `TRUST_PROXY=true` and `REAL_IP_HEADER=cf-connecting-ip` |
-| Cloudflare Tunnel to a proxy, then the app | what that proxy needs (row 1 or 2), with the proxy set up to trust Cloudflare (below) |
 
 **Check it:** open **Settings > Status > Visitor addresses** from a phone on mobile data (not your home Wi-Fi). It says what kind of address the app sees (never the address itself), and should say **a public address**.
 - **A private network address** (192.168…, 10…, 172.16–31…): the app sees the proxy. Set `TRUST_PROXY`, or use a higher hop count.
@@ -81,6 +81,12 @@ real_ip_header CF-Connecting-IP;
 NPM then only believes `CF-Connecting-IP` when the request really came from Cloudflare, and puts the result in `X-Real-IP`. (If you've written your own `location /` block in the Advanced tab, it must set `X-Real-IP` itself: see the forward-auth example below.) Keep `REAL_IP_HEADER=x-real-ip` in the app: don't use `cf-connecting-ip` here, because NPM passes that header along unchecked, so someone who reaches your server directly could fake it.
 
 To also stop people from skipping Cloudflare, only allow Cloudflare's addresses to reach port 443 (in your router or firewall, or with `allow`/`deny` lines in NPM).
+
+**Video over Cloudflare.** Cloudflare doesn't let you turn off its own buffering, and its terms for the free plan restrict serving large amounts of video through its network. Plenty of people stream to a small group this way, but know that it's Cloudflare's call. For heavy use, a direct connection (or a VPN like Tailscale for members) avoids the question.
+
+#### Cloudflare Access instead of forward auth (optional)
+
+Instead of Authentik forward auth, Cloudflare can check who gets in: **Zero Trust > Access > Applications > Add an application > Self-hosted**, for your club's domain, with a policy for your members' emails. Then add a **second application** for the path `/cast/` on the same domain with a **Bypass** policy (Everyone), so TVs can play cast links. Members still sign in to the app itself with OIDC (any provider, see [authentication.md](authentication.md)).
 
 ### NPM with Authentik in front (forward auth)
 
@@ -199,19 +205,6 @@ And on the Authentik server's service, a router so `/outpost.goauthentik.io/` on
 ```
 
 In Authentik, create a **Proxy Provider** in *Forward auth (single application)* mode for the domain and add it to the embedded outpost.
-
----
-
-## Cloudflare Tunnel
-
-A tunnel (`cloudflared`) needs no open ports. In the Cloudflare dashboard: **Zero Trust > Networks > Tunnels**, create a tunnel, run its `cloudflared` container, and add a **Public hostname** for the club pointing to `http://vhs-time:3000` (or to your reverse proxy).
-
-- **Straight to the app:** `.env` `TRUST_PROXY=true` and `REAL_IP_HEADER=cf-connecting-ip`. That's safe here because nothing reaches the app except through the tunnel (don't also publish the app's port).
-- **Through a proxy:** set up the proxy as above, with it trusting Cloudflare's header.
-
-**Sign-in gate with Cloudflare Access (optional).** Instead of Authentik forward auth, Cloudflare can check who gets in: **Zero Trust > Access > Applications > Add an application > Self-hosted**, for your club's domain, with a policy for your members' emails. Then add a **second application** for the path `/cast/` on the same domain with a **Bypass** policy (Everyone), so TVs can play cast links. Members still sign in to the app itself with OIDC (any provider, see [authentication.md](authentication.md)).
-
-**Video over Cloudflare.** Cloudflare doesn't let you turn off its own buffering, and its terms for the free plan restrict serving large amounts of video through its network. Plenty of people stream to a small group this way, but know that it's Cloudflare's call. For heavy use, a direct connection (or a VPN like Tailscale for members) avoids the question.
 
 ---
 

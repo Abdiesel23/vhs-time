@@ -208,7 +208,7 @@ function call(user, method, url, body, extraHeaders) {
       path: p,
       originalUrl: url,
       query: Object.fromEntries(new URLSearchParams(qs || '')),
-      body: body || {},
+      body, // Express 5: undefined when the request has no body
       headers,
       params: {},
       ip: '203.0.113.5',

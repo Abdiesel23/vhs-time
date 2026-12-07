@@ -19,6 +19,7 @@ module.exports = function registerRoundsRoutes(ctx) {
     ensureWatchNight,
     fetcher,
     finishRound,
+    getMovie,
     getUser,
     isFile,
     mediaPath,
@@ -34,6 +35,7 @@ module.exports = function registerRoundsRoutes(ctx) {
     tellSecondNight,
     tellVotingOpen,
     transcoder,
+    unlockPicker,
     watchNightIcs,
   } = ctx;
 
@@ -82,7 +84,7 @@ module.exports = function registerRoundsRoutes(ctx) {
     if (!w.picker_id) throw new HttpError(400, 'Nobody is left to skip');
     if (w.picker_id !== req.user.id && !req.user.is_admin) throw new HttpError(403, "It isn't your turn");
     db.prepare('INSERT OR IGNORE INTO week_skips(week_id, user_id) VALUES (?,?)').run(w.id, w.picker_id);
-    db.prepare('UPDATE weeks SET picker_locked = 0 WHERE id = ?').run(w.id);
+    unlockPicker(w.id);
     ok(res);
   });
 
@@ -221,7 +223,7 @@ module.exports = function registerRoundsRoutes(ctx) {
   app.post('/api/week/unpick', auth, adminOnly, (req, res) => {
     const w = currentWeek();
     if (!w || w.status !== 'awaiting') throw new HttpError(400, 'There is no pick waiting for a file');
-    const m = db.prepare('SELECT * FROM movies WHERE id = ?').get(w.movie_id);
+    const m = getMovie(w.movie_id);
     if (m) {
       fetcher.stop(m.id, { forget: true }).catch(() => {}); // cancel a Radarr download or library copy for the old pick
       dropPickFiles(m);

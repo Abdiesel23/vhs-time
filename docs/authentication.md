@@ -118,7 +118,7 @@ Ready-to-use configurations are in [reverse-proxy.md](reverse-proxy.md):
 
 - **Nginx Proxy Manager + Authentik:** [NPM with Authentik in front](reverse-proxy.md#npm-with-authentik-in-front-forward-auth)
 - **Traefik + Authentik:** [Traefik with Authentik in front](reverse-proxy.md#traefik-with-authentik-in-front-forward-auth)
-- **Cloudflare Tunnel + Cloudflare Access:** [Cloudflare Tunnel](reverse-proxy.md#cloudflare-tunnel)
+- **Cloudflare Access** (with Cloudflare's orange cloud in front): [Cloudflare Access](reverse-proxy.md#cloudflare-access-instead-of-forward-auth-optional)
 
 In Authentik, forward auth uses a second provider: a **Proxy Provider** in *Forward auth (single application)* mode for the club's domain, added to an application and to the embedded outpost (Applications > Outposts). It's separate from the OIDC provider above, and both can sit on the same Authentik application group.
 

@@ -8,6 +8,7 @@ module.exports = function startRealtime(ctx) {
   const {
     broadcastPresence,
     currentWeek,
+    getWeek,
     io,
     now,
     parties,
@@ -123,7 +124,7 @@ module.exports = function startRealtime(ctx) {
         // last round's movie: its own room, so its group, playback and chat never mix with this round's
         const prev = previousRound();
         if (!prev || prev.weekId !== want) return reply({ error: 'That movie is no longer available to watch' });
-        w = db.prepare('SELECT * FROM weeks WHERE id = ?').get(want);
+        w = getWeek(want);
       } else if (!w || w.status !== 'watching' || !w.movie_id) return reply({ error: 'Nothing to watch yet' });
       leaveRoom();
       room = 'party:' + w.id;
