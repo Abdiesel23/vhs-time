@@ -1,5 +1,5 @@
 'use strict';
-// Every setting the server reads from the environment (.env). Defaults are in .env.example and the README.
+// Every setting the server reads from the environment (.env). Defaults are in .env.example and docs/configuration.md.
 const path = require('path');
 const schedule = require('./schedule');
 

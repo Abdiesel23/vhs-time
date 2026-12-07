@@ -16,7 +16,7 @@ services:
         max-file: '3'
     ports:
       - '${PORT:-3000}:3000'
-    # Every setting in .env reaches the app (see .env.example and the README's configuration table). Defaults for
+    # Every setting in .env reaches the app (see .env.example and docs/configuration.md). Defaults for
     # anything left out are built into the app.
     env_file: .env
     # Fixed inside the container, whatever .env says:

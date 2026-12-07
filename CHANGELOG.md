@@ -6,6 +6,29 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.8.2 (2026-12-06)
+
+Documentation only: a shorter README. Nothing about the app changed.
+
+### Upgrade notes
+
+- Nothing to do on your server. Updating is optional.
+- `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged, apart from comments that pointed at old README sections.
+
+### Changed
+
+- **The README is about 120 lines instead of 750.** It covers what VHS Time is, what you need, a quick start, links to the guides, the security points in short, and how I run it. Screenshots of a round (vote, pick, watch together) are near the top.
+- **The rest moved into `docs/`, unchanged:**
+  - `docs/using-the-club.md`: rounds, getting and converting the movie, and watching
+  - `docs/notifications.md`: email, phone and Discord
+  - `docs/admin.md`: members, admin tools, updating, storage and backups, and the full security notes
+  - `docs/configuration.md`: every `.env` setting, and movie search
+  - `docs/development.md`: how the code is organized, and running the tests
+  - `docs/authentication.md`: also gained the sign-in summary, an example setup and the Authentik notes
+- Links between the guides, and comments in `.env.example`, the Dockerfile, `docker-compose.yml` and `src/config.js`, point to the new places.
+
+---
+
 ## 1.8.1 (2026-12-06)
 
 A security update for the email sender.

@@ -1,0 +1,135 @@
+# Running the club (admins)
+
+Members, the admin tools, updating, storage and backups, and the security notes.
+
+## Members
+
+- **A member is created at their first sign-in to the app**, at the back of the pick line. Someone who has an account with your sign-in provider but has never opened the club isn't a member yet.
+- **First visit.** A new member goes through two or three short cards:
+  1. **Install to the home screen** (only on a phone, and only if they aren't already using the installed app). iPhone gets the Share → Add to Home Screen steps; Android gets a one-tap **Install** button, or the Chrome menu steps. On iPhone, this is the only way to get notifications. They can skip it.
+  2. **How the club works.**
+  3. **Their settings:**
+     - whether to take turns picking
+     - whether to get email reminders
+     - an optional contact email
+     - notifications on this device (on by default)
+     - the Discord invite, if one is set
+
+  The cards show "Step 1 of 3" and so on. Members stay out of the pick rotation until they finish the settings card, and can change everything later in **My settings**.
+- **Admins** are whoever is in `OIDC_ADMIN_GROUP` *at their last sign-in*. A change in that group takes effect the next time the person signs in.
+- **Usernames** come from the provider's `preferred_username`, so changing it there changes it here.
+- **Sessions.** The app keeps its own sign-in for `SESSION_HOURS` (default 12), then quietly re-checks with the provider. Someone whose access you remove there is out within that window.
+- **Removing someone completely:** use **Remove** on the Members page. This deletes their votes, reviews, saved spots, devices and viewing history. Their chat messages stay, without a name. Also take away their access in your sign-in provider, or they'll come back as a new member the next time they sign in.
+- **Leaving.** Members can leave by themselves: **My settings > Leave the club**, confirmed by typing "leave". It does the same as Remove. With `LEAVE_URL` set, they're then taken to your sign-in provider to delete their account there too (see [Letting members leave](authentication.md#letting-members-leave)). Admins don't get the button; they leave by being taken out of the admin group.
+- **Signing out** of the club doesn't sign you out of the sign-in provider. Use the provider for that.
+
+<p align="center"><img src="../screenshots/members.jpg" alt="Members (admin): the pick order, rotation, reorder, remove and email"></p>
+<p align="center"><sub>Members (admin): the pick order, rotation, reorder, remove and email</sub></p>
+
+## Admin tools
+
+- **Members:**
+  - shows the pick order, with ↑/↓ to reorder it
+  - in or out of the rotation
+  - who's on a break
+  - **Remove** (with a confirmation)
+  - **🔔 Notify members** and **✉ Email members**
+
+  The first person in the rotation who isn't on a break picks next. The order itself never changes when someone joins or leaves the rotation, so to let someone else go first, move them up.
+
+- **Library:** every movie the club has picked. Members can watch what's still on disk. Admins can also attach or swap files and **Prepare again**.
+- **Streams:** how much the club streams, refreshed every few seconds:
+  - live bandwidth, streams (including TVs) and who has the Watch page open
+  - **data sent per day for the last 30 days**, with the total and the busiest minute (tap or hover a day for its details)
+  - **this round:** who has streamed the current movie, on which device, for how long and how much, who's watching right now, and who hasn't streamed it yet
+  - the last 30 minutes as a live chart
+
+  It counts the bytes the server actually sends, so it matches your upload. The 30 days and this round are saved once a minute, so they survive restarts; days older than 30 and earlier rounds are cleared out by the hourly clean-up. Viewers' addresses are never saved. Like everything in the database, this history is in backups.
+
+<p align="center"><img src="../screenshots/streams.jpg" alt="Streams (admin): live bandwidth, data per day for 30 days, and who has streamed this round's movie"></p>
+<p align="center"><sub>Streams (admin): live bandwidth, data per day for 30 days, and who has streamed this round's movie</sub></p>
+
+- **Settings:**
+  - a status card: disk space, conversions and the GPU, email, the last cleanup, movie search (TMDB, OMDb or Radarr), visitor addresses, and Radarr's health
+  - movie info (the TMDB or OMDb key, or Radarr)
+  - time limits
+  - which events send emails and notifications
+  - video quality
+  - email
+  - Discord
+  - Radarr
+  - subtitles (OpenSubtitles)
+  - cast links
+  - backup
+
+- **Round controls** on the current round page: close voting early, run the vote again, change whose turn it is, and finish the round early.
+
+<p align="center"><img src="../screenshots/settings.jpg" alt="Settings (admin): the status card at the top"></p>
+<p align="center"><sub>Settings (admin): the status card at the top</sub></p>
+
+## Updating
+
+1. **Download a backup** (Settings > Backup), just in case.
+2. `docker compose down`
+3. Replace the app files with the new release (or `git pull`). Keep `.env`, `data`, `media` and `docker-compose.override.yml`. When copying files by hand, delete the old app files first, so files a release moved or removed don't stay behind.
+4. `docker compose up -d --build`
+
+Everything about your own setup belongs in `.env` (and `docker-compose.override.yml`), so you never edit `docker-compose.yml`. New database columns are added automatically on start. Read [CHANGELOG.md](../CHANGELOG.md) for anything a new version asks you to change.
+
+## Storage, cleanup, backups and permissions
+
+**Folders:**
+
+| In the container | On the host | What's in it |
+|---|---|---|
+| `/data` | `DATA_PATH` | the database (`club.db` plus `-wal`/`-shm`), the settings key, converted copies (`converted/`), and copies of movie posters (`posters/`, fetched again if deleted) |
+| `/media` | `MEDIA_PATH` | the club's movie files (writable) |
+| `/library` | `LIBRARY_PATH` | your main movie library, **read-only**, only for Radarr copies (without `LIBRARY_PATH`, an empty `library` folder inside the data folder) |
+
+**Automatic cleanup.** To save space, the app deletes older movies' files:
+
+- the original in the media folder
+- subtitle files beside it
+- the converted copies
+
+It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). Each member's saved spot in a movie is deleted along with its files, and chat from before last round is deleted too. The movie stays in History with its reviews. Cleanup runs when a round ends, when a new movie is ready, every six hours, and at start. It only ever deletes files that were attached to a club movie, and only inside the media and data folders. Set `AUTO_CLEANUP=false` to turn it off.
+
+**Backups.** Everything the club knows is in the data folder.
+
+- **From the app:** **Settings > Backup > Download backup** gives one `.zip` with the database (members, rounds, votes, reviews, chat, settings), the key that unlocks the passwords saved in Settings, and the push notification keys. It's made while the app keeps running, and `RESTORE.txt` inside explains how to put it back. Keep it private: it can unlock the saved passwords.
+- **By hand:** stop the app and copy the whole data folder, hidden files included:
+
+  ```bash
+  docker compose down
+  tar czf vhs-time-backup.tgz -C /mnt/user/appdata/vhs-time data    # the folder that holds your data folder, then its name
+  docker compose up -d
+  ```
+
+  The converted copies (`converted/`) can be left out: they're made again from the movie files.
+
+**Restoring** (on a fresh install, or after starting over): stop the app, delete `club.db`, `club.db-wal` and `club.db-shm` from the data folder, copy in `club.db`, `.settings.key` and `.vapid.json` from the backup, and start it. The app fixes file owners and updates the database by itself. If you use `SETTINGS_KEY` in `.env`, keep the same value.
+
+**Starting over.** Stop the stack, delete everything in the data folder (including the hidden `.settings.key` and `.vapid.json`), and start it again. Members then turn notifications on again from My settings. With a folder on the host, `docker compose down -v` does *not* wipe it.
+
+**Permissions.** The app runs as `PUID`:`PGID`, by default **99:100**, which is Unraid's nobody:users (the same as Radarr and most Unraid apps). **On other Linux systems, set these to your own user** (`id -u` and `id -g`, usually **1000:1000**; on Synology often 1026:100), so you can manage the files the app creates. On Windows they don't matter.
+
+- **On every start,** it briefly runs as root to give its data, media and converted folders to that user, then switches to that user. No `chmod` is ever needed.
+- **New files are group-writable** (`UMASK=002`), so Radarr can manage them too.
+- **Don't add a `user:` line** to the compose file.
+
+## Security notes
+
+- **Use HTTPS.** Run it behind a reverse proxy, never exposed directly over plain HTTP. Forward WebSocket traffic too, which group watch and chat need. Then set `TRUST_PROXY=true` (and `REAL_IP_HEADER` where it applies). See [docs/reverse-proxy.md](reverse-proxy.md).
+- **Backups hold secrets.** A backup from Settings includes the key that unlocks the passwords saved in the app. Store it like a password.
+- **Only let in people you trust.** Members can stream any movie the club has picked that's still on disk.
+- **Admin pages are checked on the server.** Every admin action and setting is refused for members (the admin screens are only hidden in the browser for tidiness), passwords and API keys saved in Settings are never sent back to the browser, even to admins, and members don't see other members' email addresses.
+- **Other websites can't act for your members.** Changes are only accepted from the club's own pages (the browser's Origin header), so set `PUBLIC_URL` to the exact address people use.
+- **Cast links are the one way past a sign-in front door.** See [Cast to TV](using-the-club.md#cast-to-tv-solo-only) for how they're limited. Skip the proxy exception if you don't need casting.
+- **Keep secrets in `.env` with `chmod 600 .env`.** Passwords saved in the app are stored encrypted.
+- **ffmpeg never sees the secrets.** Video preparation runs ffmpeg without the app's passwords and keys in its environment.
+- **No IP addresses are kept or shown.** The app uses visitors' addresses only in the moment (rate limits, and counting a TV link's places with a tag that can't be turned back into an address). It never saves them, logs them or shows them, the Streams page included. Your reverse proxy and Cloudflare keep their own logs.
+- **Members' browsers only talk to your server.** Movie posters are fetched by the server (from TMDB or OMDb's image servers only) and kept in the data folder, so the movie databases never see who's browsing. The Inter font is bundled with the app too. The pages are not allowed to load anything from elsewhere; the one exception is Google's Cast script in Chrome and Edge, for the Cast button, and it isn't told your club's address.
+- **Less is kept.** Chat from before last round, and saved spots in movies whose files are gone, are deleted. Poster copies nobody has looked at for 30 days are deleted.
+- **Nothing is kept as members type.** Text is only sent when they press Send or Save, except movie search, which searches 0.4 seconds after they stop typing; those searches aren't saved or logged.
+- **Notifications** are end-to-end encrypted to each device, and the app only sends them to the browser makers' push services.
+- **Bandwidth.** Each viewer streams one quality level at a time (about 1.4–6 Mbps), so plan for roughly one stream's bitrate of upload per viewer.

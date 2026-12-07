@@ -5,7 +5,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-# With a package-lock.json (see README, "Pinned package versions") every build installs exactly the same versions;
+# With a package-lock.json (see docs/configuration.md, "Pinned package versions") every build installs exactly the same versions;
 # without one it installs the newest versions package.json allows.
 COPY package.json package-lock.json* ./
 # The lock file pins exact versions; if it's missing or out of date (e.g. after package.json changed), fall back to npm install.

@@ -11,6 +11,105 @@ There are two separate layers, and you can use one or both:
 
 ---
 
+## At a glance
+
+In every case, `.env` needs `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ADMIN_GROUP`, the provider's redirect (callback) URL is `https://your-site/auth/callback`, and admins are the members of the `OIDC_ADMIN_GROUP` group.
+
+| Provider | Good for | Step-by-step guide |
+|---|---|---|
+| **Authentik** | Full-featured: enrollment, invitations, forward auth | [Authentik](#oidc-sign-in-with-authentik) |
+| **Authelia** | Lightweight, configured in a YAML file; often already in front of other apps | [Authelia](#oidc-sign-in-with-authelia) |
+| **Pocket ID** | The simplest: one small container, passkeys only, set up in its web page | [Pocket ID](#oidc-sign-in-with-pocket-id) |
+| Others (Keycloak, Zitadel, ...) | Anything that sends a `groups` claim | [Other providers](#other-oidc-providers) |
+
+In short, per provider:
+
+- **Authentik:** an OAuth2/OpenID **Confidential** provider with the `openid`, `profile` and `email` scopes, and an application for it. `OIDC_ISSUER` is the provider's "OpenID Configuration Issuer".
+- **Authelia:** a client with the `groups` scope and **`token_endpoint_auth_method: 'client_secret_post'`** (Authelia's default is refused). `OIDC_ISSUER` is Authelia's address.
+- **Pocket ID:** an OIDC client (not public) with the callback URL, and groups under **User Groups**. **Allowed User Groups** on the client limits who can join. `OIDC_ISSUER` is Pocket ID's `APP_URL`.
+
+The app asks for the `groups` scope by itself when the provider offers it. Putting a sign-in "front door" (forward auth) in front of the app with NPM, Traefik or Cloudflare is under [Forward auth](#forward-auth-the-front-door).
+
+## An example setup (how the author runs it)
+
+
+I run Authentik both in front of the club and inside it:
+
+- **Authentik at the front door, facing the internet.** The club sits behind my reverse proxy (Nginx Proxy Manager) with Authentik's forward auth, so nobody reaches the app at all until Authentik lets them in. Authentik handles everything about accounts:
+  - onboarding new members (invitations and enrollment)
+  - passwords (I use MFA only for logging in so I don't store passwords or make users have to remember one)
+  - logging in and out
+  - who is allowed in
+- **OIDC inside the app.** Past the front door, the app signs people in with the same Authentik over OIDC (the steps below). It takes one click ("Click to continue"), since they're already logged in to Authentik, and it's how the app learns who each person is. The first time someone comes through, the app creates their member record (username, email, admin or not) in its own database. Their votes, picks, reviews and settings are tied to that record.
+
+So Authentik decides *who gets in*, and OIDC lets the app *know who they are* and keep a member list. If you use forward auth too, leave `/cast/` outside it (see [Casting](using-the-club.md#cast-to-tv-solo-only)) so TVs can play cast links.
+
+The env settings I adjust:
+
+```
+CONTAINER_NAME=…           # my own container name
+PORT=…                     # the port Nginx Proxy Manager forwards to
+CLUB_TIMEZONE=America/New_York
+DOCKER_RUNTIME=nvidia      # NVIDIA card (Unraid "Nvidia Driver" plugin)
+FFMPEG_HWACCEL=nvenc
+DATA_PATH=…  MEDIA_PATH=…  LIBRARY_PATH=…
+OIDC_ADMIN_GROUP=…         # my Authentik admin group
+TRUST_PROXY=true           # behind NPM…
+REAL_IP_HEADER=x-real-ip   # …and Cloudflare's orange cloud (NPM checks Cloudflare's header and fills this in)
+```
+
+The NPM side (forward auth, the `/cast/` exception, `proxy_buffering off`) is the [NPM with Authentik](reverse-proxy.md#npm-with-authentik-in-front-forward-auth) example.
+
+<p align="center"><img src="../screenshots/install-first.jpg" alt="On a phone: install to the home screen first" width="300">&nbsp;&nbsp;<img src="../screenshots/welcome.jpg" alt="Then: how the club works" width="520"></p>
+<p align="center"><sub>A new member's first visit: install to the home screen (phones), then how the club works, then their settings</sub></p>
+
+## Authentik: who gets in, and leaving
+
+
+Everything Authentik-specific in one place. The step-by-step OIDC setup is in [docs/authentication.md](#oidc-sign-in-with-authentik), and the front door (forward auth with NPM, Traefik or Cloudflare) in [docs/reverse-proxy.md](reverse-proxy.md).
+
+### Who can get in
+
+- **Who can open the club** is decided in Authentik, not in the app: bind a group (for example `vhstime`) to the VHS Time **Application** (**Applications > Applications > VHS Time > Policy / Group / User Bindings**). Anyone not in it is stopped by Authentik before the app sees them.
+- **Admins** are the members of `OIDC_ADMIN_GROUP` (for example `vhstime-admins`), checked at every sign-in. Put admins in both groups.
+- **New members** join however your Authentik enrolls people: an invitation link, an enrollment flow, or accounts you create. Whatever the flow, end it by adding them to the club group. They become a club member the first time they open the club.
+- **Usernames** in the club are Authentik usernames, so ask for real names at enrollment if you want them on the pick line.
+
+### Removing someone
+
+Use **Remove** on the Members page, then in Authentik either delete the user or take them out of the club group. If you only do the first, they'll come back as a new member the next time they sign in.
+
+### Letting members leave
+
+Members can leave from **My settings > Leave the club**. The app removes them straight away (the same as **Remove**). With `LEAVE_URL` set, it then sends them to an Authentik flow that deletes their Authentik account, so if they want to come back later, your normal sign-up (for example your invitation link) works again instead of saying the account already exists.
+
+Authentik does the deleting itself: the app never holds an Authentik admin token. Setting it up takes a few minutes:
+
+1. **Create the flow:** **Flows and Stages > Flows > Create**.
+   - **Name / Title:** `Leave VHS Time`. **Slug:** `vhs-time-leave`.
+   - **Designation:** *Unenrollment*.
+   - **Authentication:** *Require authentication*, so only someone signed in can use it, and only on their own account.
+2. **Bind its stages,** in this order (on the flow's **Stage Bindings** tab):
+   1. **A confirmation:** a **Prompt** stage with one required **Checkbox** field, like "Yes, delete my account". Authentik's delete stage doesn't ask first, so this step matters.
+   2. **Prove it's them:** the same verification your login uses (for example your **Email** code stage or **Authenticator Validation** stage), so someone on a borrowed, still signed-in phone can't do it.
+   3. **A User Delete stage** (create one; it has no settings). It deletes their account and signs them out of Authentik.
+3. **In `.env`:** `LEAVE_URL=https://auth.example.com/if/flow/vhs-time-leave/` (your Authentik address with the flow's slug), then Compose Down / Compose Up.
+4. **Optional:** set it as the brand's **Unenrollment flow** (**System > Brands**), so members can also delete their account from Authentik's own user settings.
+
+What members see: in My settings, the Leave section says their Authentik account will be deleted too. They type "leave", the club removes them, and Authentik asks them to confirm and verify. If they close Authentik's page instead, they've still left the club, and their Authentik account stays. They can sign in again to rejoin, or you can delete the account yourself.
+
+**Only use this if Authentik accounts are just for the club.** Deleting an Authentik account removes it everywhere, including any other apps behind the same Authentik. If your members use Authentik for other things, leave `LEAVE_URL` empty: leaving then only removes them from the club, and you take them out of the club group in Authentik.
+
+These steps follow Authentik's documentation for unenrollment flows and the User Delete stage. Check the flow once with a test account before telling members about it.
+
+### Other Authentik notes
+
+- **Signing out of the club** doesn't sign anyone out of Authentik, and sessions re-check with Authentik every `SESSION_HOURS` (default 12). Removing someone in Authentik locks them out within that time.
+- **Admin changes** (adding or removing someone from `OIDC_ADMIN_GROUP`) take effect at their next sign-in.
+- **Two-factor sign-in, email codes, invitations and brute-force protection** are all set up in Authentik; the app doesn't need to know.
+
+---
+
 ## OIDC sign-in with Authentik
 
 1. In Authentik, go to **Applications > Providers > Create** and choose **OAuth2/OpenID Provider**. Set the client type to **Confidential**. Under **Redirect URIs/Origins**, add exactly `https://your-site/auth/callback` (your `PUBLIC_URL` plus `/auth/callback`, strict matching).
