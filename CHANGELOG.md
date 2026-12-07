@@ -6,6 +6,27 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.8.1 (2026-12-06)
+
+A security update for the email sender.
+
+### Upgrade notes
+
+- **Make a new `package-lock.json` before you push** (the package list changed): `npm install --package-lock-only --no-audit --no-fund` in your GitHub folder, then commit it with the release.
+- Wait for GitHub's ✅, then Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Security
+
+- **nodemailer 6 → 10** (`^10.1.4`), the package that sends the club's emails. Versions before 10.1.4 misread some specially written email addresses: text meant as a display name or comment could be treated as a recipient (GHSA-m943-m63m-w62w and related advisories). Nodemailer only fixes its newest major version, so the fix needed this jump; Dependabot can't make major jumps itself (it only updates the lock file).
+  - Checked against every breaking change since version 6: none affects the app. It sends through plain SMTP (not Amazon SES), doesn't check the renamed `NoAuth` error code, and builds its calendar invites itself rather than fetching attachments from web addresses. Nodemailer 10 needs Node.js 20 or newer, and the app runs on 22.
+  - The risk to the club was low: emails go only to addresses members typed into My settings (checked when saved) or that came from your sign-in provider.
+
+### Added
+
+- `test/real-email.test.js`: one of the app's real emails (with the settings link, the "Unsubscribe" header and a calendar invite) built by the real nodemailer, without sending it. It runs on GitHub, where the packages are installed, and checks any future nodemailer update.
+
+---
+
 ## 1.8.0 (2026-12-06)
 
 The app now runs on Express 5, the current version of the web framework it's built on. Express 4 is in its final, maintenance-only phase. Nothing members see changes.
