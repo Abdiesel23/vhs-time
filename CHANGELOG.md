@@ -30,6 +30,7 @@ Backups saved on the server, from a button in Settings or on a schedule. Nothing
 - **Refuses a bad location.** The backups folder can't be the data folder itself, or inside the media or converted folder where the app deletes files. Settings shows why, and saving is refused.
 - Backup files can be read by the app's user and group (nobody:users on Unraid), and nobody else. The backups folder gets the right owner at start, like the data folder.
 - `src/cron.js`, the schedule reader (the app has no cron package). `test/backups.test.js` and `test/backup-schedule.test.js`, including daylight saving.
+- **`docker-compose.yml` explains the two ways to set who is an admin and who may join:** `OIDC_ADMIN_GROUP` for providers you run yourself, or `ADMIN_EMAILS` and `ALLOWED_EMAILS` for Google and other providers anyone can sign up to.
 - **GitHub's checks:** the test for a backups folder the app can't write to now also works when the tests don't run as root (GitHub runs them as an ordinary user, where it failed), and the CI uses `actions/checkout@v5` and `actions/setup-node@v5`, which run on Node.js 24 (the v4 ones gave a Node.js 20 warning).
 
 ### Fixed

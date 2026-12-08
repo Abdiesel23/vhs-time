@@ -34,7 +34,22 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in your .env file (your sign-in provider's issuer address, see docs/authentication.md)}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in your .env file}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in your .env file}
-      # OIDC_ADMIN_GROUP (or ADMIN_EMAILS and ALLOWED_EMAILS) comes from .env; the app checks it when it starts.
+      # Who is an admin, and who may join. Set these in .env, using ONE of the two ways:
+      #
+      #   1. OIDC_ADMIN_GROUP: for providers you run yourself, where you decide who has an account
+      #      (Authentik, Authelia, Pocket ID). Members of this group are admins; everyone else with
+      #      an account there may join.
+      #        OIDC_ADMIN_GROUP=vhstime-admins
+      #
+      #   2. ADMIN_EMAILS and ALLOWED_EMAILS: for providers anyone can sign up to (Google, Microsoft,
+      #      Apple), or any provider without groups. Only these addresses get in; admins are always
+      #      allowed, so they don't need to be on both lists.
+      #        ADMIN_EMAILS=you@gmail.com
+      #        ALLOWED_EMAILS=friend1@gmail.com, friend2@gmail.com
+      #
+      # With Google, Microsoft or Apple, or without OIDC_ADMIN_GROUP, the app won't start until both email
+      # lists are set, so the club can't be opened to everyone by mistake. With way 1 you can still add
+      # ALLOWED_EMAILS as an extra lock. See docs/authentication.md, "Who may join".
     volumes:
       - ${DATA_PATH:-./data}:/data # database (users, votes, reviews, chat), settings and converted copies
       - ${MEDIA_PATH:-./media}:/media # the club's movie files (writable: old movies' files are deleted automatically)
