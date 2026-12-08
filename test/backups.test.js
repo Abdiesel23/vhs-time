@@ -158,25 +158,35 @@ test('failures are explained in words an admin can act on', () => {
 });
 
 test('a folder the app may not write to: refused with the reason, before and when pressing', () => {
-  // as an ordinary user (root ignores permissions): a folder owned by root that others can't write to
+  // A folder that's there but locked, like one Docker made as root. Root can write anywhere, so as root (this
+  // workspace) the check runs as another user; as an ordinary user (GitHub's tests) the folder is simply read-only.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'locked-'));
   fs.chmodSync(dir, 0o755);
-  fs.mkdirSync(path.join(dir, 'b'), { mode: 0o755 }); // already there, like a folder Docker made as root
+  const locked = path.join(dir, 'b');
+  fs.mkdirSync(locked, { mode: 0o755 });
+  const asRoot = process.getuid && process.getuid() === 0;
+  if (!asRoot) fs.chmodSync(locked, 0o555);
+  const [uid, gid] = asRoot ? [65534, 65534] : [process.getuid(), process.getgid()];
   const script = `
     const { DatabaseSync } = require('node:sqlite');
     const { createBackups } = require(${JSON.stringify(path.join(ROOT, 'src', 'backup.js'))});
     const db = new DatabaseSync(':memory:'); db.exec('CREATE TABLE t (a)');
-    process.setgid(65534); process.setuid(65534);
-    const b = createBackups({ db, dataDir: ${JSON.stringify(os.tmpdir())}, backupDir: ${JSON.stringify(path.join(dir, 'b'))} });
+    ${asRoot ? 'process.setgid(65534); process.setuid(65534);' : ''}
+    const b = createBackups({ db, dataDir: ${JSON.stringify(os.tmpdir())}, backupDir: ${JSON.stringify(locked)} });
     let made = 'saved';
     try { b.make(); } catch (e) { made = e.message; }
     console.log(JSON.stringify({ check: b.check(), made }));`;
-  const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
-  if (r.status !== 0 && /EPERM.*setgid|setuid/.test(r.stderr)) return; // not root here: can't switch user
-  const out = JSON.parse(r.stdout.trim().split('\n').pop());
-  assert.match(out.check, /\(user 65534:65534\) isn't allowed to write in the backups folder/);
-  assert.match(out.made, /\(user 65534:65534\) isn't allowed to write in the backups folder/);
-  assert.deepEqual(fs.readdirSync(path.join(dir, 'b')), [], 'nothing was made');
+  try {
+    const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout.trim().split('\n').pop());
+    const why = new RegExp(`\\(user ${uid}:${gid}\\) isn't allowed to write in the backups folder`);
+    assert.match(out.check, why);
+    assert.match(out.made, why);
+    assert.deepEqual(fs.readdirSync(locked), [], 'nothing was made');
+  } finally {
+    fs.chmodSync(locked, 0o755);
+  }
 });
 
 test('when saving fails, the reply says why and Settings shows it', async () => {
