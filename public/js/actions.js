@@ -213,20 +213,62 @@ export const actions = {
       info.textContent = e.message;
     }
   },
-  async backupDone() {
-    // the link downloads the file itself; this just shows the new "last backup" line afterwards
+  async saveBackup(btn) {
     const info = $('#backupInfo');
-    if (info) info.textContent = 'Making the backup...';
-    setTimeout(async () => {
+    if (btn) btn.disabled = true;
+    if (info) {
+      info.className = 'small muted';
+      info.textContent = 'Saving the backup...';
+    }
+    const show = (list, problem, note) => {
+      if (state.adminSettings) state.adminSettings.backups = { ...state.adminSettings.backups, list, problem };
+      const card = $('#backupCard');
+      if (card && state.adminSettings) card.outerHTML = backupCardHTML(state.adminSettings.backups, note);
+    };
+    try {
+      const r = await post('/api/admin/backups');
+      const mb =
+        r.backup.bytes >= 1048576
+          ? `${(r.backup.bytes / 1048576).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(r.backup.bytes / 1024))} KB`;
+      const text = `Backup saved: ${r.backup.name} (${mb}).${r.removed ? ` Removed ${plural(r.removed, 'older backup')}.` : ''}`;
+      if (state.adminSettings && r.view) state.adminSettings.backups = r.view;
+      show(r.list, '', { ok: true, text });
+      toast('Backup saved.', 'ok');
+    } catch (e) {
+      // the server says why (no permission, disk full...); keep it on the card, not just in a toast
+      let list = state.adminSettings?.backups?.list || [];
+      let problem = '';
       try {
         const s2 = await api('/api/admin/settings');
-        state.adminSettings.backup = s2.backup;
+        list = s2.backups.list;
+        problem = s2.backups.problem;
       } catch {
-        /* keep the old line */
+        /* keep what's shown */
       }
+      show(list, problem, { ok: false, text: `Backup failed. ${e.message}` });
+      toast('Backup failed.', 'err');
+    }
+  },
+  async saveBackupSchedule(form) {
+    const show = (note) => {
       const card = $('#backupCard');
-      if (card && state.adminSettings.backup) card.outerHTML = backupCardHTML(state.adminSettings.backup);
-    }, 2500);
+      if (card && state.adminSettings) card.outerHTML = backupCardHTML(state.adminSettings.backups, null, note);
+    };
+    try {
+      const v = await post('/api/admin/backups/schedule', { schedule: form.schedule.value });
+      if (state.adminSettings) state.adminSettings.backups = v;
+      show({ ok: true, text: v.schedule ? 'Schedule saved.' : 'Scheduled backups turned off.' });
+    } catch (e) {
+      // keep what they typed, with the reason it was refused
+      const typed = form.schedule.value;
+      show({ ok: false, text: e.message });
+      const input = $('#bkCron');
+      if (input) {
+        input.value = typed;
+        input.focus();
+      }
+    }
   },
   async testPush() {
     try {

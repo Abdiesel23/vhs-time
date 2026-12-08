@@ -43,10 +43,11 @@ src/
   subtitles.js      OpenSubtitles search, download and automatic picks
   notify.js, push.js, discord.js     email, phone notifications (Web Push) and Discord
   schedule.js       watch night times and calendar files
-  backup.js         the backup .zip from Settings
   stream-meter.js   bandwidth per stream, for the Streams page
   stream-history.js the Streams page's 30 days and this round, saved in the database
   posters.js        movie posters, fetched and kept by the server so browsers never load them from elsewhere
+  backup.js         Settings > Backups: copies of the database and keys, saved in the backups folder on the server
+  cron.js           the backup schedule: reads a cron line and works out its next runs in the club's time zone
   realtime.js       live connections: chat, group-watch sync, reactions, who's online
   routes/           the HTTP routes, one file per area (rounds, search, library, admin, cast, ...)
 public/

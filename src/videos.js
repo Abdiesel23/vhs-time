@@ -280,7 +280,10 @@ function createVideos({
    */
   function cleanupOldMovies() {
     const removed = [];
-    if (!AUTO_CLEANUP) return removed;
+    if (!AUTO_CLEANUP) {
+      sweepConverted(); // leftovers go even when old movies are kept
+      return removed;
+    }
     try {
       // the current round and the one before it (by default): a new round that has no pick yet still counts as one,
       // so last round's movie stays until this round ends, and the one before that goes as soon as this round starts
@@ -333,26 +336,7 @@ function createVideos({
         ).run(m.id);
         removed.push(m.title);
       }
-      // converted files nothing refers to any more (left over from a failed or replaced job)
-      const used = new Set();
-      for (const r of db.prepare('SELECT play_file, subs_file, hls_dir FROM movies').all()) {
-        for (const k of ['play_file', 'subs_file', 'hls_dir']) if (r[k]) used.add(r[k]);
-      }
-      let names = [];
-      try {
-        names = fs.readdirSync(CONVERT_DIR);
-      } catch {
-        /* no folder yet */
-      }
-      for (const f of names) {
-        if (used.has(f)) continue;
-        try {
-          if (Date.now() - fs.statSync(path.join(CONVERT_DIR, f)).mtimeMs > 24 * 3600e3)
-            fs.rmSync(path.join(CONVERT_DIR, f), { recursive: true, force: true });
-        } catch {
-          /* tried again on the next cleanup */
-        }
-      }
+      sweepConverted();
     } catch (e) {
       console.error('Cleanup of old movies failed:', e.message);
     }
@@ -362,6 +346,38 @@ function createVideos({
       broadcastState();
     }
     return removed;
+  }
+
+  /**
+   * Deletes what's in the converted folder that no movie refers to: left over from a failed, cancelled or replaced
+   * conversion, or one cut off by a restart. Only after a day untouched, and never the files of the job running now.
+   */
+  function sweepConverted() {
+    const used = new Set();
+    for (const r of db.prepare('SELECT play_file, subs_file, hls_dir FROM movies').all()) {
+      for (const k of ['play_file', 'subs_file', 'hls_dir']) if (r[k]) used.add(r[k]);
+    }
+    const { activeId } = transcoder.status();
+    let names = [];
+    try {
+      names = fs.readdirSync(CONVERT_DIR);
+    } catch {
+      /* no folder yet */
+    }
+    const swept = [];
+    for (const f of names) {
+      if (used.has(f) || (activeId != null && f.startsWith(`${activeId}-`))) continue;
+      try {
+        if (Date.now() - fs.statSync(path.join(CONVERT_DIR, f)).mtimeMs > 24 * 3600e3) {
+          fs.rmSync(path.join(CONVERT_DIR, f), { recursive: true, force: true });
+          swept.push(f);
+        }
+      } catch {
+        /* tried again on the next cleanup */
+      }
+    }
+    if (swept.length) console.log(`Removed ${swept.length} leftover converted file(s) no movie uses.`);
+    return swept;
   }
 
   // ───────────────────────── Subtitles ─────────────────────────
@@ -460,6 +476,7 @@ function createVideos({
     attachFile,
     cleanupOldMovies,
     cleanupStatus,
+    sweepConverted,
     convertedPath,
     findSubs,
     getMovie,

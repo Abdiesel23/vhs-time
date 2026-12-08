@@ -72,7 +72,7 @@ docker compose up -d --build
 
 Open your `PUBLIC_URL`, sign in, go to **Settings** and add a free [TMDB key](https://www.themoviedb.org) under **Movie info**. Everything else is optional.
 
-To update: download a backup from Settings, `docker compose down`, replace the app files, `docker compose up -d --build`. Read the [CHANGELOG](CHANGELOG.md) first. Full steps: [Updating](docs/admin.md#updating).
+To update: save a backup (**Settings > Backups**), `docker compose down`, replace the app files, `docker compose up -d --build`. Read the [CHANGELOG](CHANGELOG.md) first. Full steps: [Updating](docs/admin.md#updating).
 
 ## Guides
 
@@ -93,7 +93,7 @@ To update: download a backup from Settings, `docker compose down`, replace the a
 - No passwords in the app: sign-in is your provider's job, and admin actions are checked on the server.
 - No IP addresses are kept or shown, and nothing is saved as members type.
 - Members' browsers only talk to your server (posters and the font are served locally); the one exception is Google's Cast script.
-- Backups hold the key to saved passwords: store them like a password.
+- The data folder holds the key to saved passwords: keep copies of it private.
 
 More in [Admin](docs/admin.md#security-notes).
 

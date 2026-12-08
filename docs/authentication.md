@@ -196,14 +196,49 @@ If sign-in fails with "Client authentication failed", the client is missing `tok
    OIDC_PROVIDER_NAME=Pocket ID
    ```
 
+## Who may join
+
+With **Authentik, Authelia or Pocket ID**, the provider decides who has an account, and `OIDC_ADMIN_GROUP` decides who is an admin. You don't need anything else.
+
+**Google, Microsoft and Apple** are different: anyone in the world can make an account there, so "can sign in" would mean "anyone with a Gmail address". For these, and for any provider used without `OIDC_ADMIN_GROUP`, the club keeps its own list in `.env`:
+
+```
+ADMIN_EMAILS=you@gmail.com
+ALLOWED_EMAILS=friend1@gmail.com, friend2@gmail.com
+```
+
+- **The app won't start without both lists** in these cases, and the container log says why. A club can't be opened to everyone by mistake.
+- **Admins are always allowed in**, so they don't need to be on `ALLOWED_EMAILS` too.
+- **Only verified email addresses count.** The provider must say the address is verified (`email_verified`); Google does.
+- **Anyone else sees a page that says only "This club is invite-only."** There's no way to ask for an invite, and you aren't notified. The container log notes the refused address (so you can check which one a friend used), each address at most once a day and only the last 20 addresses.
+- **Changes** take effect when you restart the container, at each person's next sign-in. Someone taken off the list is cut off within `SESSION_HOURS` (default 12); remove them in **Members** to cut them off at once.
+- You can also use the lists with Authentik and the others, as an extra lock: with `ALLOWED_EMAILS` set, only those addresses (and the admins) can join, whatever the provider allows.
+
+### Google
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project, then go to **APIs & Services > OAuth consent screen**. Choose **External**, fill in the app name and your email, and keep the default scopes.
+2. Go to **Credentials > Create credentials > OAuth client ID**. Choose **Web application** and add `https://your-site/auth/callback` under **Authorized redirect URIs**.
+3. In `.env`:
+
+```
+OIDC_ISSUER=https://accounts.google.com
+OIDC_CLIENT_ID=…apps.googleusercontent.com
+OIDC_CLIENT_SECRET=…
+OIDC_PROVIDER_NAME=Google
+ADMIN_EMAILS=you@gmail.com
+ALLOWED_EMAILS=friend1@gmail.com, friend2@gmail.com
+```
+
+Leave `OIDC_ADMIN_GROUP` out: Google has no groups. While the consent screen is in **Testing**, Google only lets in the test users you add there; choose **Publish app** when you're ready (a sign-in that only asks for name and email usually doesn't need Google's review).
+
 ## Other OIDC providers
 
 The sign-in code is standard OIDC (discovery, PKCE, nonce), so other providers such as Keycloak, Zitadel or Kanidm should work too. They need to:
 
 - support the authorization code flow with a client secret sent in the request body (`client_secret_post`),
-- send a **`groups`** claim (a list of group names) in the ID token or userinfo, so `OIDC_ADMIN_GROUP` can make someone an admin.
+- send a **`groups`** claim (a list of group names) in the ID token or userinfo, so `OIDC_ADMIN_GROUP` can make someone an admin, or else use the [email lists](#who-may-join).
 
-The app asks for the `openid profile email` scopes, plus `groups` when the provider lists that scope (Authelia and Pocket ID do; Authentik sends groups with `profile`). To ask for something else, set `OIDC_SCOPES`, for example `OIDC_SCOPES=openid profile email roles`. If a sign-in arrives without groups, the container log says so. Services that never send groups (plain Google or GitHub sign-in, or Auth0 without extra setup) can't make anyone an admin.
+The app asks for the `openid profile email` scopes, plus `groups` when the provider lists that scope (Authelia and Pocket ID do; Authentik sends groups with `profile`). To ask for something else, set `OIDC_SCOPES`, for example `OIDC_SCOPES=openid profile email roles`. If a sign-in arrives without groups, the container log says so. Services that never send groups use the [email lists](#who-may-join) instead.
 
 Authentik is what the author runs. The Authelia and Pocket ID steps follow their official documentation and are checked against simulated servers in the tests; if something differs on yours, please open an issue.
 

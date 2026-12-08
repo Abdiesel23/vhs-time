@@ -68,7 +68,59 @@ ${
         <div class="error" id="settingsErr"></div>
         <div class="row"><button class="primary">Save settings</button></div>
       </form>
-      ${backupCardHTML(s.backup)}`;
+      ${backupCardHTML(s.backups)}`;
+}
+// ── backups card ──
+const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+// in the club's time zone (the schedule's), whatever the admin's own device uses
+const when = (iso, tz) =>
+  new Date(iso).toLocaleString([], {
+    timeZone: tz,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+// note: the result of the last press, kept on the card: { ok: true|false, text }; schedNote: the same for the schedule
+export function backupCardHTML(b, note = null, schedNote = null) {
+  if (!b) return '';
+  const upcoming = b.schedule
+    ? b.next.length
+      ? `Next: ${b.next.map((t) => esc(when(t, b.tz))).join(' · ')}`
+      : 'No upcoming runs.'
+    : 'Scheduled backups are off.';
+  const lastAuto = b.lastAuto
+    ? `<p class="small ${b.lastAuto.ok ? 'ok-text' : 'error'}">Last scheduled backup, ${esc(when(b.lastAuto.at, b.tz))}: ${b.lastAuto.ok ? '✓ ' : 'failed. '}${esc(b.lastAuto.text)}</p>`
+    : '';
+  const sched = `<form id="backupScheduleForm" class="mt-4">
+          <div class="field"><label for="bkCron">Schedule</label><input id="bkCron" name="schedule" value="${esc(b.schedule)}" placeholder="0 4 * * *" autocomplete="off" spellcheck="false">
+          <span class="muted small">A cron line: minute, hour, day of the month, month, day of the week, in the club's time zone (${esc(b.tz)}). For example <code>0 4 * * *</code> is every day at 4:00, and <code>30 3 * * 0</code> is Sundays at 3:30. Leave it empty to turn scheduled backups off. At most once an hour.</span></div>
+          <div class="row"><button class="btn">Save schedule</button></div>
+          ${schedNote ? `<p class="small ${schedNote.ok ? 'ok-text' : 'error'}" role="status">${schedNote.ok ? '✓ ' : ''}${esc(schedNote.text)}</p>` : ''}
+          <p class="small muted">${upcoming}</p>
+          ${lastAuto}
+        </form>`;
+  const result = note
+    ? `<p class="small ${note.ok ? 'ok-text' : 'error'}" id="backupInfo" role="status">${note.ok ? '✓ ' : ''}${esc(note.text)}</p>`
+    : '<p class="small" id="backupInfo" role="status"></p>';
+  const rows = b.list.length
+    ? `<ul class="small">${b.list
+        .map(
+          (x) =>
+            `<li>${esc(new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))} <span class="muted">· ${esc(x.name)} · ${fmtBytes(x.bytes)}</span></li>`,
+        )
+        .join('')}</ul>`
+    : '<p class="muted small">No backups saved yet.</p>';
+  return `<div class="card mt-4" id="backupCard">
+        <h3 class="mt-0">Backups</h3>
+        <p class="muted small">Saves a copy of the database and its keys in the backups folder on your server (inside the data folder, or <code>BACKUP_PATH</code> in .env), while the club keeps running. Nothing is downloaded. Movie files, converted copies and your .env file aren't included: keep your own copy of .env. The newest ${esc(b.keep)} are kept; <code>RESTORE.txt</code> in each explains how to put it back.</p>
+        ${b.problem && !(note && !note.ok) ? `<p class="error">Can't save backups right now. ${esc(b.problem)}</p>` : ''}
+        <div class="row"><button class="btn" data-act="saveBackup">Save a backup now</button></div>
+        ${result}
+        ${rows}
+        ${sched}
+      </div>`;
 }
 // ── status card ──
 let adminStatus = null;
@@ -441,20 +493,6 @@ async function autoCheckMovieInfo() {
   } catch {
     /* shown as "Checking..." until the next try */
   }
-}
-// ── backup card ──
-export function backupCardHTML(b) {
-  if (!b) return '';
-  const last = b.last
-    ? `Last backup: ${esc(new Date(b.last.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))} by ${esc(b.last.by)} (${Math.max(1, Math.round(b.last.bytes / 1024))} KB).`
-    : 'No backup downloaded yet.';
-  return `<div class="card mt-4" id="backupCard">
-        <h3 class="mt-0">Backup</h3>
-        <p class="muted small">Downloads one .zip with everything needed to bring the club back on a fresh install: the database (members, rounds, votes, reviews, chat and all settings)${b.keyInEnv ? '' : ', the key that unlocks the passwords and API keys saved here'}, and the push notification keys. Instructions for putting it back are inside (RESTORE.txt). The app keeps running while it's made. Movie files aren't included.</p>
-        ${b.keyInEnv ? '<p class="muted small">Your key for saved passwords is SETTINGS_KEY in .env, so it isn\'t in the backup: keep that line when you restore.</p>' : ''}
-        <p class="small"><b>Keep it private:</b> anyone with the file can read the passwords and API keys saved in Settings.</p>
-        <div class="row"><a class="btn" href="/api/admin/backup" download data-act="backupDone">Download backup</a><span class="muted small" id="backupInfo">${last}</span></div>
-      </div>`;
 }
 // ── subtitles card ──
 function subsCardHTML(o) {

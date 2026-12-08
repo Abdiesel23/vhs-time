@@ -25,6 +25,7 @@ services:
       DATA_DIR: /data
       MEDIA_DIR: /media
       LIBRARY_DIR: /library
+      BACKUP_DIR: /backups
       # NVIDIA GPU (only used with DOCKER_RUNTIME=nvidia; harmless otherwise)
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility,graphics # graphics = Vulkan, for HDR / Dolby Vision tone mapping
@@ -33,10 +34,13 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in your .env file (your sign-in provider's issuer address, see docs/authentication.md)}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in your .env file}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in your .env file}
-      OIDC_ADMIN_GROUP: ${OIDC_ADMIN_GROUP:?Set OIDC_ADMIN_GROUP in your .env file (the group whose members are admins)}
+      # OIDC_ADMIN_GROUP (or ADMIN_EMAILS and ALLOWED_EMAILS) comes from .env; the app checks it when it starts.
     volumes:
       - ${DATA_PATH:-./data}:/data # database (users, votes, reviews, chat), settings and converted copies
       - ${MEDIA_PATH:-./media}:/media # the club's movie files (writable: old movies' files are deleted automatically)
+      # Settings > Backups saves copies of the database and keys here: a "backups" folder in the data folder, unless
+      # BACKUP_PATH in .env says otherwise.
+      - ${BACKUP_PATH:-${DATA_PATH:-./data}/backups}:/backups
       # Optional: your main movie library, READ-ONLY, so movies you already have are copied instead of downloaded (Radarr).
       # Set LIBRARY_PATH in .env to use it; without it, an empty "library" folder inside the data folder stands in.
       - ${LIBRARY_PATH:-${DATA_PATH:-./data}/library}:/library:ro

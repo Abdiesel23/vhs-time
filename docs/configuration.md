@@ -21,7 +21,9 @@ Set these in `.env` (see `.env.example`). Many of the app's settings can also be
 | `PUBLIC_URL` | *(required)* | The address people open, e.g. `https://movies.example.com` |
 | `OIDC_ISSUER` | *(required)* | The sign-in provider's issuer address (in Authentik, the "OpenID Configuration Issuer") |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | *(required)* | From the provider's client for VHS Time |
-| `OIDC_ADMIN_GROUP` | *(required)* | The provider group whose members are admins |
+| `OIDC_ADMIN_GROUP` | *(required, unless `ADMIN_EMAILS` is used)* | The provider group whose members are admins |
+| `ADMIN_EMAILS` | *(empty)* | Email addresses that are admins. Required without `OIDC_ADMIN_GROUP`, and with Google, Microsoft or Apple. See [Who may join](authentication.md#who-may-join) |
+| `ALLOWED_EMAILS` | *(empty)* | Email addresses that may join (admins always may). Required in the same cases. When set, nobody else can join, whatever the provider allows |
 | `LEAVE_URL` | *(empty)* | Where a member who leaves is sent to delete their sign-in account too, e.g. an Authentik unenrollment flow. See [Letting members leave](authentication.md#letting-members-leave) |
 | `OIDC_PROVIDER_NAME` | `Authentik` | Name shown on the sign-in button (e.g. `Authelia`, `Pocket ID`) |
 | `OIDC_SCOPES` | *(automatic)* | Scopes asked for at sign-in. By default `openid profile email`, plus `groups` when the provider offers it |
@@ -35,6 +37,8 @@ Set these in `.env` (see `.env.example`). Many of the app's settings can also be
 | `PORT` | `3000` | Host port |
 | `CONTAINER_NAME` | `vhs-time` | Name of the container |
 | `DATA_PATH` | `./data` | Host folder for the database, settings and converted copies |
+| `BACKUP_PATH` | `backups` in the data folder | Host folder where Settings > Backups saves copies. Not inside the media folder or the converted copies |
+| `KEEP_BACKUPS` | `5` | How many backups to keep (1 to 100); older ones are deleted when a new one is saved |
 | `MEDIA_PATH` | `./media` | Host folder for the club's movie files |
 | `LIBRARY_PATH` | *(empty library folder in the data folder)* | Your main movie library, read-only, for Radarr copies |
 | `PUID`, `PGID`, `UMASK` | `99`, `100`, `002` | User, group and file mode the app runs with. `99:100` is Unraid's; use your own (usually `1000:1000`) on other Linux |

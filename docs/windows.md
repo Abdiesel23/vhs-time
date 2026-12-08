@@ -24,7 +24,7 @@
      vhs-data:
    ```
 
-   and leave `DATA_PATH` out of `.env`. (Movie files on Windows drives are fine.) **Settings > Backup** gives you a copy of what's in the volume whenever you want one.
+   and leave `DATA_PATH` out of `.env`. (Movie files on Windows drives are fine.) To copy what's in the volume, see [Backing up](#backing-up).
 
 5. **Start it** in PowerShell, in the app folder:
 
@@ -64,3 +64,18 @@ It's possible, but you set up what Docker otherwise does for you:
 4. Start it: `node --env-file=.env server.js`.
 
 It won't restart after a reboot by itself (use NSSM or Task Scheduler for that), and you'll update it by replacing the files and running `npm install` again.
+
+## Backing up
+
+**Settings > Backups** saves copies of the database and keys. They go inside the data folder unless `BACKUP_PATH` says otherwise, and with the data in a Docker volume that's hard to reach, so set `BACKUP_PATH` in `.env` to a normal Windows folder (for example `C:/vhs-time-backups`). The backups then appear there as ordinary files you can copy anywhere.
+
+To copy the whole volume by hand instead, from PowerShell in the app folder while the app is stopped:
+
+```
+docker compose down
+docker volume ls                      # find the volume: the app folder's name, then _vhs-data
+docker run --rm -v vhs-time_vhs-data:/data -v "${PWD}:/backup" alpine tar czf /backup/vhs-time-backup.tgz -C /data .
+docker compose up -d
+```
+
+Keep backups private: they hold the key to the passwords saved in Settings.

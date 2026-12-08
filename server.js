@@ -50,6 +50,7 @@ const { createPush } = require('./src/push');
 const { createSubtitles } = require('./src/subtitles');
 const { createRadarr, radarrHealth } = require('./src/radarr');
 const { createFetcher } = require('./src/fetcher');
+const { createBackups } = require('./src/backup');
 
 // ───────────────────────── Configuration (from .env) ─────────────────────────
 // See src/config.js.
@@ -62,11 +63,17 @@ const {
   COOKIE_SECURE,
   SESSION_HOURS,
   ADMIN_GROUP,
+  ADMIN_EMAILS,
+  ALLOWED_EMAILS,
+  PROVIDER_NAME,
   CLUB_TZ,
   CONVERT_DIR,
   ENV_MAX_HEIGHT,
   LIBRARY_DIR,
   TRUST_PROXY,
+  BACKUP_DIR,
+  KEEP_BACKUPS,
+  APP_VERSION,
 } = require('./src/config');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -80,7 +87,12 @@ const oidc = createOidc({
   redirectUri: PUBLIC_URL + '/auth/callback',
   scopes: (process.env.OIDC_SCOPES || '').trim(), // empty: chosen from what the provider offers
 });
-const memberStore = createMembers(db, { adminGroup: ADMIN_GROUP });
+const memberStore = createMembers(db, {
+  adminGroup: ADMIN_GROUP,
+  adminEmails: ADMIN_EMAILS,
+  allowedEmails: ALLOWED_EMAILS,
+  providerName: PROVIDER_NAME,
+});
 const settings = createSettings(db, { dataDir: DATA_DIR });
 // Movie search and details: TMDB, or OMDb without a TMDB key. The keys can be in .env or in Settings > Movie info.
 const movieInfo = createMovieInfo({
@@ -177,6 +189,18 @@ const { HttpError, err, now, sha, parseCookies, fromOurSite } = require('./src/w
 // Posters go through the app (posters.js), so members' browsers never load them from the movie databases.
 const { createPosterCache } = require('./src/posters');
 const posters = createPosterCache({ dir: path.join(DATA_DIR, 'posters') });
+// Settings > Backups: copies saved on the server, in BACKUP_PATH (backup.js)
+const backups = createBackups({
+  db,
+  dataDir: DATA_DIR,
+  backupDir: BACKUP_DIR,
+  keep: KEEP_BACKUPS,
+  version: APP_VERSION,
+  avoid: [CONVERT_DIR, MEDIA_DIR],
+  settings,
+  tz: CLUB_TZ,
+});
+setInterval(() => backups.runScheduled(), 20_000).unref(); // Settings > Backups > Schedule (a cron line)
 const { createVideos } = require('./src/videos');
 const videos = createVideos({
   db,
@@ -678,6 +702,10 @@ function pruneViewingData() {
     .map((w) => w.id);
   if (keep.length) db.prepare(`DELETE FROM chat WHERE week_id NOT IN (${keep.map(() => '?').join(',')})`).run(...keep);
   db.prepare('DELETE FROM positions WHERE movie_id NOT IN (SELECT id FROM movies WHERE file IS NOT NULL)').run();
+  // the automatic-subtitles note kept per movie ("subs.auto.<id>"; "subs.auto" itself is the on/off switch)
+  db.prepare(
+    "DELETE FROM settings WHERE key LIKE 'subs.auto.%' AND CAST(substr(key, 11) AS INTEGER) NOT IN (SELECT id FROM movies WHERE file IS NOT NULL)",
+  ).run();
 }
 setInterval(
   historyJob('clean-up', () => {
@@ -714,6 +742,7 @@ function removeMember(u) {
 // ───────────────────────── Routes ─────────────────────────
 // Each file in src/routes adds the routes for one part of the app. They get what they need from this context.
 const ctx = {
+  backups,
   reviewStats,
   unlockIfPicker,
   unlockPicker,
@@ -891,6 +920,7 @@ server.listen(PORT, () => {
   fetcher.resume();
   setTimeout(() => checkRadarrHealth().catch(() => {}), 5000).unref();
   cleanupOldMovies();
+  backups.sweepUnfinished(); // a backup cut off by a restart
   historyJob('clean-up', () => {
     streamHistory.prune();
     pruneViewingData();

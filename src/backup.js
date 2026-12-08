@@ -1,118 +1,284 @@
 'use strict';
-// Admin Settings > Backup: one .zip with everything needed to bring the club back on a fresh install:
-//   club.db        a consistent copy of the database (members, rounds, votes, reviews, chat, settings), made while the
-//                  app keeps running (SQLite "VACUUM INTO", so it's never a half-written copy)
-//   .settings.key  the key that unlocks the passwords and API keys saved in Settings (not there if SETTINGS_KEY is in .env)
+// Settings > Backups: an admin saves a copy of what a fresh install needs into the backups folder on the server
+// (BACKUP_PATH in .env). Nothing is downloaded through the web. Each backup is one folder:
+//   club.db        the database (members, rounds, votes, reviews, chat, settings), copied while the app runs with
+//                  SQLite's "VACUUM INTO", so it's never caught halfway through a change
+//   .settings.key  the key for passwords saved in Settings (not there when SETTINGS_KEY is in .env)
 //   .vapid.json    the push notification keys, so phones keep getting notifications after a restore
 //   RESTORE.txt    how to put it back
-// Not included: movie files and converted copies (they're big, and can be fetched or prepared again).
+// Not included: movie files, converted copies and the poster cache (fetched or made again), and .env, which the app
+// can't see: keep your own copy of it. Only the newest `keep` backups are kept.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
-const zlib = require('zlib');
+const cron = require('./cron');
+const { partsIn } = require('./schedule');
 
-/** A minimal .zip writer (deflate, no zip64: fine below 4 GB). Returns a Buffer. */
-function makeZip(entries, when = new Date()) {
-  const dosTime = ((when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1)) & 0xffff;
-  const dosDate = (((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate()) & 0xffff;
-  const locals = [];
-  const centrals = [];
-  let offset = 0;
-  for (const { name, data } of entries) {
-    const nameBuf = Buffer.from(name, 'utf8');
-    const packed = zlib.deflateRawSync(data, { level: 6 });
-    const crc = zlib.crc32(data) >>> 0;
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(8, 8);
-    local.writeUInt16LE(dosTime, 10);
-    local.writeUInt16LE(dosDate, 12);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(packed.length, 18);
-    local.writeUInt32LE(data.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    local.writeUInt16LE(0, 28);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(0x031e, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(8, 10);
-    central.writeUInt16LE(dosTime, 12);
-    central.writeUInt16LE(dosDate, 14);
-    central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(packed.length, 20);
-    central.writeUInt32LE(data.length, 24);
-    central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt32LE((0o100600 << 16) >>> 0, 38); // a private file (rw-------) when unpacked on Linux
-    central.writeUInt32LE(offset, 42);
-    locals.push(local, nameBuf, packed);
-    centrals.push(central, nameBuf);
-    offset += local.length + nameBuf.length + packed.length;
-  }
-  const cd = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(cd.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, cd, end]);
+const NAME = /^vhs-time-\d{4}-\d\d-\d\d-\d{6}(-\d+)?$/; // only folders named like this are ever listed or removed
+const UNFINISHED = '.unfinished-';
+// newest first: by date and time, then by the number added when two land in the same second
+const order = (name) => {
+  const m = /^vhs-time-(\d{4}-\d\d-\d\d)-(\d{6})(?:-(\d+))?$/.exec(name);
+  return { key: `${m[1]}-${m[2]}`, n: Number(m[3] || 1) };
+};
+const newestFirst = (a, b) => {
+  const x = order(a.name),
+    y = order(b.name);
+  return x.key === y.key ? y.n - x.n : x.key < y.key ? 1 : -1;
+};
+
+const inside = (child, parent) => {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+// What went wrong, in words an admin can act on (shown in Settings and the log)
+const who = () => (process.getuid ? `user ${process.getuid()}:${process.getgid()}` : 'the app');
+function explain(e) {
+  const code = String((e && e.code) || '');
+  const text = `${code} ${(e && e.message) || ''}`;
+  if (['EACCES', 'EPERM'].includes(code) || /SQLITE_CANTOPEN|unable to open/i.test(text))
+    return `The app (${who()}) isn't allowed to write in the backups folder. Give it write access to BACKUP_PATH (restarting the container fixes the owner of folders it can reach), then try again.`;
+  if (['ENOSPC', 'EDQUOT'].includes(code) || /SQLITE_FULL|disk is full/i.test(text))
+    return "There isn't enough free space on the disk that holds the backups folder.";
+  if (code === 'EROFS' || /read-only|readonly/i.test(text))
+    return "The backups folder is read-only. Check that BACKUP_PATH isn't mounted with :ro.";
+  if (['ENOTDIR', 'EEXIST'].includes(code)) return 'BACKUP_PATH points at a file, not a folder.';
+  return `The backup couldn't be saved: ${(e && e.message) || 'unknown error'}`;
 }
 
-const restoreText = ({ version, at, keyIncluded }) => `VHS Time backup
-Made: ${at}
+const restoreText = ({ name, version, keyIncluded }) => `VHS Time backup ${name}
 App version: ${version}
 
 To restore on a fresh install (or after starting over):
 
 1. Stop the app:            docker compose down
-2. Open the app's data folder (DATA_PATH in .env; ./data by default).
+2. Open the app's data folder (DATA_PATH in .env).
    Delete club.db, club.db-wal and club.db-shm if they are there.
-3. Copy club.db${keyIncluded ? ', .settings.key' : ''} and .vapid.json from this backup into the data folder.
+3. Copy club.db${keyIncluded ? ', .settings.key' : ''} and .vapid.json from this folder into the data folder.
    (Files starting with a dot are hidden: show hidden files to see them.)
-4. Start the app:           docker compose up -d
-   It fixes the files' owner and permissions itself, and adds anything newer versions need to the database.
+4. Put your own copy of .env back next to docker-compose.yml.
+5. Start the app:           docker compose up -d
+   It fixes the files' owner and permissions itself, and brings the database up to date.
 ${
   keyIncluded
     ? ''
     : `
-This backup has no .settings.key because SETTINGS_KEY is set in .env. Keep the same SETTINGS_KEY on the new
-install, or the passwords and API keys saved in Settings can't be read (you'd just type them in again).
+There's no .settings.key here because SETTINGS_KEY is set in .env. Keep the same SETTINGS_KEY, or the passwords
+and API keys saved in Settings can't be read (you'd type them in again).
 `
 }
-Members, rounds, votes, reviews, chat, settings and notification sign-ups all come back. Movie files and converted
+Members, rounds, votes, reviews, chat, settings and notification sign-ups come back. Movie files and converted
 copies are not in the backup: put movie files back in the media folder, or fetch them again.
 
-Keep this backup private: it holds the key to the passwords and API keys saved in Settings.
+Keep backups private: this folder can unlock the passwords and API keys saved in Settings.
 `;
 
-/** Builds the backup .zip for this data folder. */
-function createBackup({ db, dataDir, version = '' }) {
-  const tmp = path.join(os.tmpdir(), `vhs-backup-${process.pid}-${Date.now()}.db`);
-  try {
-    db.prepare('VACUUM INTO ?').run(tmp); // a consistent, compact copy, made without stopping the app
-    const entries = [{ name: 'club.db', data: fs.readFileSync(tmp) }];
-    const keyFile = path.join(dataDir, '.settings.key');
-    const keyIncluded = fs.existsSync(keyFile) && !process.env.SETTINGS_KEY;
-    if (keyIncluded) entries.push({ name: '.settings.key', data: fs.readFileSync(keyFile) });
-    const vapid = path.join(dataDir, '.vapid.json');
-    if (fs.existsSync(vapid)) entries.push({ name: '.vapid.json', data: fs.readFileSync(vapid) });
-    const at = new Date();
-    entries.push({
-      name: 'RESTORE.txt',
-      data: Buffer.from(restoreText({ version, at: at.toISOString(), keyIncluded })),
-    });
-    return { zip: makeZip(entries, at), files: entries.map((e) => e.name), at };
-  } finally {
+function createBackups({
+  db,
+  dataDir,
+  backupDir,
+  keep = 5,
+  version = '',
+  avoid = [],
+  clock = () => new Date(),
+  settings = null, // for the schedule (backups.schedule) and the last scheduled result (backups.lastAuto)
+  tz = 'UTC',
+  log = console,
+}) {
+  // the backups must not sit where the app deletes files on its own (the converted folder, the media folder)
+  const clash = avoid.find((d) => d && inside(path.resolve(backupDir), path.resolve(d)));
+  const problem =
+    path.resolve(backupDir) === path.resolve(dataDir)
+      ? 'The backups folder is the data folder. Set BACKUP_PATH in .env to a folder of its own.'
+      : clash
+        ? 'The backups folder is inside a folder the app cleans up. Set BACKUP_PATH in .env to a folder of its own.'
+        : '';
+
+  function list() {
+    let names = [];
     try {
-      fs.unlinkSync(tmp);
+      names = fs.readdirSync(backupDir).filter((n) => NAME.test(n));
     } catch {
-      /* already gone */
+      return [];
+    }
+    return names
+      .map((name) => {
+        const dir = path.join(backupDir, name);
+        let bytes = 0,
+          at = null;
+        try {
+          for (const f of fs.readdirSync(dir)) bytes += fs.statSync(path.join(dir, f)).size;
+          at = fs.statSync(dir).mtime.toISOString();
+        } catch {
+          return null;
+        }
+        return { name, at, bytes };
+      })
+      .filter(Boolean)
+      .sort(newestFirst);
+  }
+
+  /** Removes the folders of backups that were cut off (by a restart) before they finished. */
+  function sweepUnfinished() {
+    let n = 0;
+    try {
+      for (const f of fs.readdirSync(backupDir)) {
+        if (!f.startsWith(UNFINISHED)) continue;
+        fs.rmSync(path.join(backupDir, f), { recursive: true, force: true });
+        n++;
+      }
+    } catch {
+      /* no backups folder yet */
+    }
+    return n;
+  }
+
+  /** Whether a backup could be saved right now: '' if so, otherwise why not (shown in Settings before anyone tries). */
+  function check() {
+    if (problem) return problem;
+    try {
+      fs.mkdirSync(backupDir, { recursive: true });
+      fs.accessSync(backupDir, fs.constants.W_OK);
+      return '';
+    } catch (e) {
+      return explain(e);
     }
   }
+
+  function make() {
+    if (problem) throw Object.assign(new Error(problem), { status: 409, expose: true });
+    try {
+      return save();
+    } catch (e) {
+      throw Object.assign(new Error(explain(e)), { status: 500, expose: true, cause: e });
+    }
+  }
+
+  function save() {
+    sweepUnfinished();
+    fs.mkdirSync(backupDir, { recursive: true });
+    const d = clock();
+    const p2 = (n) => String(n).padStart(2, '0');
+    const base = `vhs-time-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+    // two in the same second: number them after the highest already there, so a new one never sorts as older
+    let top = 0;
+    for (const n of fs.readdirSync(backupDir)) {
+      const m =
+        n === base
+          ? 1
+          : n.startsWith(`${base}-`) && /^\d+$/.test(n.slice(base.length + 1))
+            ? Number(n.slice(base.length + 1))
+            : 0;
+      top = Math.max(top, m);
+    }
+    const name = top ? `${base}-${top + 1}` : base;
+
+    // built in a folder marked unfinished, and only given its real name once everything is in it
+    const tmp = path.join(backupDir, UNFINISHED + name);
+    fs.mkdirSync(tmp, { mode: 0o750 });
+    try {
+      db.prepare('VACUUM INTO ?').run(path.join(tmp, 'club.db'));
+      const keyFile = path.join(dataDir, '.settings.key');
+      const keyIncluded = fs.existsSync(keyFile) && !process.env.SETTINGS_KEY;
+      // like the data folder: the app's user and group (nobody:users on Unraid) can read it, nobody else can
+      const secret = (from, to) => {
+        fs.copyFileSync(from, to);
+        fs.chmodSync(to, 0o640);
+      };
+      if (keyIncluded) secret(keyFile, path.join(tmp, '.settings.key'));
+      const vapid = path.join(dataDir, '.vapid.json');
+      if (fs.existsSync(vapid)) secret(vapid, path.join(tmp, '.vapid.json'));
+      fs.writeFileSync(path.join(tmp, 'RESTORE.txt'), restoreText({ name, version, keyIncluded }));
+      fs.chmodSync(path.join(tmp, 'club.db'), 0o640);
+      fs.chmodSync(path.join(tmp, 'RESTORE.txt'), 0o640);
+      if (!(fs.statSync(path.join(tmp, 'club.db')).size > 0)) throw new Error('the database copy came out empty');
+      fs.renameSync(tmp, path.join(backupDir, name));
+    } catch (e) {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      throw e;
+    }
+
+    // keep only the newest ones
+    const removed = [];
+    for (const old of list().slice(keep)) {
+      fs.rmSync(path.join(backupDir, old.name), { recursive: true, force: true });
+      removed.push(old.name);
+    }
+    return { backup: list().find((b) => b.name === name), removed };
+  }
+
+  // ── the schedule (Settings > Backups): a cron line in the club's time zone, checked by the server every 20 seconds ──
+  const schedule = () => (settings ? settings.get('backups.schedule', '') : '');
+
+  /** Saves the schedule an admin typed ('' turns it off). Throws with the reason when it's not valid. */
+  function setSchedule(expr) {
+    const line = String(expr || '').trim();
+    if (line) cron.checkSchedule(line, tz, clock().getTime());
+    settings.set('backups.schedule', line);
+    return view();
+  }
+
+  /** Runs the scheduled backup if this is a scheduled minute and it hasn't run in it yet (also across a restart). */
+  function runScheduled(now = clock().getTime()) {
+    const line = schedule();
+    if (!line) return null;
+    let c;
+    try {
+      c = cron.parse(line);
+    } catch {
+      return null; // only valid schedules are saved
+    }
+    const p = partsIn(new Date(now), tz);
+    if (!cron.matches(c, p)) return null;
+    const minute = `${p.y}-${p.m}-${p.d} ${p.h}:${p.mi}`;
+    const last = settings.get('backups.lastAuto', null);
+    if (last && last.minute === minute) return null;
+    const at = new Date(now).toISOString();
+    let result;
+    try {
+      const { backup, removed } = make();
+      const size =
+        backup.bytes >= 1048576
+          ? `${(backup.bytes / 1048576).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(backup.bytes / 1024))} KB`;
+      result = {
+        at,
+        minute,
+        ok: true,
+        text: `Saved ${backup.name} (${size})${removed.length ? `, removed ${removed.length} older` : ''}.`,
+      };
+      log.log(`Scheduled backup: ${result.text}`);
+    } catch (e) {
+      result = { at, minute, ok: false, text: e.message };
+      log.error(`Scheduled backup failed: ${e.message}`);
+    }
+    settings.set('backups.lastAuto', result);
+    return result;
+  }
+
+  /** What Settings shows. */
+  function view() {
+    const line = schedule();
+    let next = [];
+    if (line)
+      try {
+        next = cron.nextRuns(cron.parse(line), clock().getTime(), tz, 3).map((t) => new Date(t).toISOString());
+      } catch {
+        /* shown as no upcoming runs */
+      }
+    const last = settings ? settings.get('backups.lastAuto', null) : null;
+    return {
+      keep,
+      list: list(),
+      problem: check(),
+      schedule: line,
+      tz,
+      next,
+      lastAuto: last && { at: last.at, ok: last.ok, text: last.text },
+    };
+  }
+
+  return { list, make, check, sweepUnfinished, problem, keep, setSchedule, runScheduled, view };
 }
 
-module.exports = { createBackup, makeZip };
+module.exports = { createBackups, explain };

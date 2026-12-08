@@ -1,13 +1,15 @@
 'use strict';
 // Sign-in with the OIDC provider (Authentik): login, callback, logout.
 const db = require('../db');
-const { ADMIN_GROUP, COOKIE_SECURE, PROVIDER_NAME } = require('../config');
+const { ADMIN_GROUP, COOKIE_SECURE, OPEN_PROVIDER, PROVIDER_NAME } = require('../config');
 const { ah, httpStatus, parseCookies, rateLimit, sha } = require('../web');
+const { NotAllowed, createRefusalLog } = require('../members');
 
 module.exports = function registerSignInRoutes(ctx) {
   const { SESSION_COOKIE, app, broadcastState, createSession, io, memberStore, oidc, reconcile, sessionToken } = ctx;
 
   const pendingLogins = new Map(); // state -> { nonce, verifier, exp }
+  const logRefusal = createRefusalLog(); // the last 20 refused addresses, each logged at most once a day
 
   setInterval(() => {
     const t = Date.now();
@@ -72,7 +74,7 @@ module.exports = function registerSignInRoutes(ctx) {
       }
       try {
         const claims = await oidc.finish({ code: String(code), verifier: p.verifier, nonce: p.nonce });
-        if (ADMIN_GROUP && !Array.isArray(claims.groups))
+        if (ADMIN_GROUP && !OPEN_PROVIDER && !Array.isArray(claims.groups))
           console.warn(
             `The sign-in for ${claims.preferred_username || claims.sub} had no "groups" claim, so they are not an admin. Authentik sends groups with the "profile" scope mapping; Authelia and Pocket ID need the "groups" scope allowed for this client (see docs/authentication.md).`,
           );
@@ -84,6 +86,10 @@ module.exports = function registerSignInRoutes(ctx) {
         }
         res.redirect('/?signed_in=1'); // the app strips this; if it is still there after a failed session check, the cookie did not stick
       } catch (e) {
+        if (e instanceof NotAllowed) {
+          logRefusal(e.email, e.reason);
+          return authPage(res, 403, 'Invite only', e.message);
+        }
         console.error('Sign-in failed:', e.message);
         authPage(res, e.status || 502, 'Sign-in failed', e.expose ? e.message : 'Something went wrong. Try again.');
       }

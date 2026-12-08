@@ -1,9 +1,8 @@
 'use strict';
-// Admin settings, the status card and the backup download.
+// Admin settings, the status card and saving a backup on the server.
 const db = require('../db');
 const fs = require('fs');
 const { EMAIL_RE } = require('../notify');
-const { createBackup } = require('../backup');
 const {
   APP_VERSION,
   AUTO_CLEANUP,
@@ -27,6 +26,7 @@ module.exports = function registerAdminRoutes(ctx) {
     adminOnly,
     app,
     auth,
+    backups,
     checkRadarrHealth,
     cleanupStatus,
     discord,
@@ -64,8 +64,8 @@ module.exports = function registerAdminRoutes(ctx) {
       radarr: { ...radarr.view(), library: { path: LIBRARY_DIR, mounted: libraryMounted() }, problems: radarrProblems },
       subtitles: subtitles.view(),
       movieInfo: movieInfo.view(),
-      backup: { last: settings.get('backup.last', null), keyInEnv: !!process.env.SETTINGS_KEY },
       notifyEvents: notifyEventsView(),
+      backups: backups.view(),
     };
   }
 
@@ -276,16 +276,31 @@ module.exports = function registerAdminRoutes(ctx) {
     });
   });
 
-  // Settings > Backup: the database and keys as one .zip (see backup.js), for a fresh install or starting over.
-  app.get('/api/admin/backup', auth, adminOnly, rateLimit(20, 3600e3), (req, res) => {
-    const { zip, at } = createBackup({ db, dataDir: DATA_DIR, version: APP_VERSION });
-    settings.set('backup.last', { at: at.toISOString(), by: req.user.username, bytes: zip.length });
-    console.log(`${req.user.username} downloaded a backup (${Math.round(zip.length / 1024)} KB)`);
-    res.set({
-      'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="vhs-time-backup-${at.toISOString().slice(0, 10)}.zip"`,
-      'Cache-Control': 'no-store',
-    });
-    res.send(zip);
+  // Settings > Backups: saves a copy into the backups folder on the server (see backup.js). Nothing is downloaded.
+  app.post('/api/admin/backups', auth, adminOnly, rateLimit(10, 3600e3), (req, res) => {
+    try {
+      const { backup, removed } = backups.make();
+      console.log(
+        `${req.user.username} saved a backup: ${backup.name} (${Math.round(backup.bytes / 1024)} KB)${removed.length ? `, removed ${removed.length} older` : ''}`,
+      );
+      res.json({ ok: true, backup, removed: removed.length, list: backups.list(), view: backups.view() });
+    } catch (e) {
+      console.error(`Backup failed: ${e.message}${e.cause ? ` (${e.cause.code || e.cause.message})` : ''}`);
+      res.status(e.status === 409 ? 409 : 500).json({ error: e.message, list: backups.list() });
+    }
+  });
+
+  // Settings > Backups > Schedule: a cron line, or empty to turn it off
+  app.post('/api/admin/backups/schedule', auth, adminOnly, rateLimit(60, 3600e3), (req, res) => {
+    const line = req.body && typeof req.body.schedule === 'string' ? req.body.schedule.slice(0, 200) : '';
+    try {
+      const view = backups.setSchedule(line);
+      console.log(
+        `${req.user.username} ${view.schedule ? `set the backup schedule to "${view.schedule}"` : 'turned off scheduled backups'}`,
+      );
+      res.json(view);
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
   });
 };

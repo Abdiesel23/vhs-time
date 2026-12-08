@@ -60,7 +60,7 @@ Members, the admin tools, updating, storage and backups, and the security notes.
   - Radarr
   - subtitles (OpenSubtitles)
   - cast links
-  - backup
+  - backups
 
 - **Round controls** on the current round page: close voting early, run the vote again, change whose turn it is, and finish the round early.
 
@@ -69,7 +69,7 @@ Members, the admin tools, updating, storage and backups, and the security notes.
 
 ## Updating
 
-1. **Download a backup** (Settings > Backup), just in case.
+1. **Save a backup** (Settings > Backups), just in case.
 2. `docker compose down`
 3. Replace the app files with the new release (or `git pull`). Keep `.env`, `data`, `media` and `docker-compose.override.yml`. When copying files by hand, delete the old app files first, so files a release moved or removed don't stay behind.
 4. `docker compose up -d --build`
@@ -94,22 +94,51 @@ Everything about your own setup belongs in `.env` (and `docker-compose.override.
 
 It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). Each member's saved spot in a movie is deleted along with its files, and chat from before last round is deleted too. The movie stays in History with its reviews. Cleanup runs when a round ends, when a new movie is ready, every six hours, and at start. It only ever deletes files that were attached to a club movie, and only inside the media and data folders. Set `AUTO_CLEANUP=false` to turn it off.
 
-**Backups.** Everything the club knows is in the data folder.
+**Leftovers are always removed**, even with `AUTO_CLEANUP=false`. A conversion that failed, was cancelled, was replaced by **Prepare again**, or was cut off by a restart can leave files in the converted folder that no movie uses. They're deleted once they're a day old, never while a conversion is still working on them. A backup cut off by a restart is removed at the next start.
 
-- **From the app:** **Settings > Backup > Download backup** gives one `.zip` with the database (members, rounds, votes, reviews, chat, settings), the key that unlocks the passwords saved in Settings, and the push notification keys. It's made while the app keeps running, and `RESTORE.txt` inside explains how to put it back. Keep it private: it can unlock the saved passwords.
-- **By hand:** stop the app and copy the whole data folder, hidden files included:
+**Logs.** The app writes no log files of its own: everything goes to the container log, which `docker-compose.yml` limits to three files of 10 MB. The database's journal file shrinks back to 16 MB at most after a big write. Refused sign-ins are logged at most once a day per address.
 
-  ```bash
-  docker compose down
-  tar czf vhs-time-backup.tgz -C /mnt/user/appdata/vhs-time data    # the folder that holds your data folder, then its name
-  docker compose up -d
-  ```
+### Backups
 
-  The converted copies (`converted/`) can be left out: they're made again from the movie files.
+**Settings > Backups > Save a backup now** saves a copy of what a fresh install needs in the backups folder on your server: a `backups` folder inside the data folder, or the folder `BACKUP_PATH` in `.env` points to.
 
-**Restoring** (on a fresh install, or after starting over): stop the app, delete `club.db`, `club.db-wal` and `club.db-shm` from the data folder, copy in `club.db`, `.settings.key` and `.vapid.json` from the backup, and start it. The app fixes file owners and updates the database by itself. If you use `SETTINGS_KEY` in `.env`, keep the same value.
+- `club.db`: the database (members, rounds, votes, reviews, chat, settings). It's copied while the club keeps running, with SQLite's own snapshot, so it's never caught halfway through a change.
+- `.settings.key`: the key that unlocks passwords saved in Settings (left out when `SETTINGS_KEY` is in `.env`).
+- `.vapid.json`: the push notification keys, so phones keep getting notifications after a restore.
+- `RESTORE.txt`: how to put it back.
 
-**Starting over.** Stop the stack, delete everything in the data folder (including the hidden `.settings.key` and `.vapid.json`), and start it again. Members then turn notifications on again from My settings. With a folder on the host, `docker compose down -v` does *not* wipe it.
+Each backup is a folder named by date and time. Only the newest `KEEP_BACKUPS` (5) are kept: older ones are deleted when a new one is saved, and the app never touches anything else in that folder.
+
+What's left out: movie files, converted copies and the poster cache (fetched or made again), and **your `.env` file**, which the app can't see. Keep your own copy of `.env`: it holds your settings and keys.
+
+Nothing is downloaded through the web: the copy stays on the server, so a stolen admin session can't take the club's data with it. Copy the backups folder somewhere else yourself (another disk, or the **Appdata Backup** plugin on Unraid), so a failed disk doesn't take the backups with it.
+
+**On a schedule:** type a cron line under **Schedule** on the same card: minute, hour, day of the month, month, day of the week, in the club's time zone (`CLUB_TIMEZONE`). For example:
+
+| Schedule | Runs |
+|---|---|
+| `0 4 * * *` | every day at 4:00 |
+| `30 3 * * 0` | Sundays at 3:30 |
+| `0 4 * * mon,thu` | Mondays and Thursdays at 4:00 |
+| `0 4 1 * *` | the 1st of every month at 4:00 |
+
+Ranges (`1-5`), lists (`1,15`), steps (`*/6`), and `@daily`, `@weekly`, `@monthly` work too. Leave it empty to turn scheduled backups off. A schedule is checked when you save it: an invalid one is refused with the reason, and so is one that would run more than once an hour. The card shows the next three runs and how the last scheduled backup went. A missed run isn't made up later (if the app was stopped at that time), and a time that doesn't exist on the night the clocks go forward is skipped that night.
+
+**You see the result on the card:** the backup's name and size when it worked, or what went wrong and what to do, for example that the app isn't allowed to write in the folder, the disk is full, or the folder is mounted read-only. Settings also checks the folder when it opens, so a problem shows before anyone presses the button. The container log has a line for each backup and each failure.
+
+To keep backups somewhere else (another disk, say), set `BACKUP_PATH`. Not inside the media folder or the converted copies, where the app deletes files: Settings shows a warning, and saving is refused. The files can be read by the app's user and group (nobody:users on Unraid) and nobody else. Keep backups private: anyone with one can read the passwords saved in Settings.
+
+**By hand,** without the app: stop it (so the database isn't copied mid-change) and copy the data folder, hidden files included (the `backups` folder inside it comes along too):
+
+```bash
+docker compose down
+tar czf vhs-time-backup.tgz -C /mnt/user/appdata/vhs-time data    # the folder that holds your data folder, then its name
+docker compose up -d
+```
+
+**Restoring** (on a fresh install, or after starting over): stop the app, delete `club.db`, `club.db-wal` and `club.db-shm` from the data folder, copy in `club.db`, `.settings.key` and `.vapid.json` from a backup folder, put your `.env` back, and start it. The app fixes file owners and updates the database by itself. If you use `SETTINGS_KEY` in `.env`, keep the same value.
+
+**Starting over.** Stop the stack, delete everything in the data folder (including the hidden `.settings.key` and `.vapid.json`), and start it again. **Move the `backups` folder out first** if you want to keep your backups. Members then turn notifications on again from My settings. With a folder on the host, `docker compose down -v` does *not* wipe it.
 
 **Permissions.** The app runs as `PUID`:`PGID`, by default **99:100**, which is Unraid's nobody:users (the same as Radarr and most Unraid apps). **On other Linux systems, set these to your own user** (`id -u` and `id -g`, usually **1000:1000**; on Synology often 1026:100), so you can manage the files the app creates. On Windows they don't matter.
 
@@ -120,7 +149,7 @@ It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). E
 ## Security notes
 
 - **Use HTTPS.** Run it behind a reverse proxy, never exposed directly over plain HTTP. Forward WebSocket traffic too, which group watch and chat need. Then set `TRUST_PROXY=true` (and `REAL_IP_HEADER` where it applies). See [docs/reverse-proxy.md](reverse-proxy.md).
-- **Backups hold secrets.** A backup from Settings includes the key that unlocks the passwords saved in the app. Store it like a password.
+- **Backups hold secrets.** A backup (or a copy of the data folder) includes the key that unlocks the passwords saved in the app. They're saved on the server only, never downloaded through the web. Store copies like a password.
 - **Only let in people you trust.** Members can stream any movie the club has picked that's still on disk.
 - **Admin pages are checked on the server.** Every admin action and setting is refused for members (the admin screens are only hidden in the browser for tidiness), passwords and API keys saved in Settings are never sent back to the browser, even to admins, and members don't see other members' email addresses.
 - **Other websites can't act for your members.** Changes are only accepted from the club's own pages (the browser's Origin header), so set `PUBLIC_URL` to the exact address people use.

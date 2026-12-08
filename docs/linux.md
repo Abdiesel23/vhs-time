@@ -65,7 +65,7 @@ git pull                     # or replace the files with the new release
 docker compose up -d --build
 ```
 
-`.env`, `data`, `media` and `docker-compose.override.yml` are kept. Download a backup first (**Settings > Backup**).
+`.env`, `data`, `media` and `docker-compose.override.yml` are kept. Save a backup first (**Settings > Backups**, see [Backups](admin.md#backups)).
 
 ## Raspberry Pi and other ARM boards
 

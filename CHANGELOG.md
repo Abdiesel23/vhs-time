@@ -6,6 +6,113 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.11.0 (2026-12-07)
+
+Backups saved on the server, from a button in Settings or on a schedule. Nothing is downloaded through the web.
+
+### Upgrade notes
+
+- **`docker-compose.yml` changed:** use the new one. It adds the backups folder, and no longer insists on `OIDC_ADMIN_GROUP` (see Fixed).
+- **Backups go in a `backups` folder inside your data folder** (for example `/mnt/user/appdata/vhs-time/data/backups`). To keep them elsewhere, set `BACKUP_PATH` in `.env`. Optionally set `KEEP_BACKUPS` (default 5).
+- **Starting over by deleting the data folder now deletes the backups too:** move the `backups` folder out first.
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- The Dockerfile and the database are unchanged.
+
+### Added
+
+- **Settings > Backups > Save a backup now.** It saves a copy of what a fresh install needs in the backups folder on the server: the database (copied while the club keeps running, never caught mid-change), the key for passwords saved in Settings (left out when `SETTINGS_KEY` is in `.env`), the push notification keys, and `RESTORE.txt` with the steps to put it back. Each backup is a folder named by date and time, and Settings lists them.
+- **A schedule,** typed as a cron line on the same card (for example `0 4 * * *`, every day at 4:00), in the club's time zone. It's checked when saved, and refused with the reason if it's invalid or would run more than once an hour. The card shows the next three runs and how the last scheduled backup went (or why it failed); the container log has a line for each. A scheduled backup runs once in its minute, even across a restart, and a missed run isn't made up later.
+- **Only the newest `KEEP_BACKUPS` (5) are kept.** Older ones are deleted when a new one is saved. Anything else in the backups folder is never touched.
+- **Never downloaded through the web.** The copy stays on the server, so a stolen admin session can't take the club's data with it. Copy the backups folder off the server yourself (another disk, or the Appdata Backup plugin).
+- **Left out:** movie files, converted copies, the poster cache, and `.env` (the app can't see it: keep your own copy).
+- **Safe against interruptions.** A backup is built in a folder marked unfinished and only named once complete. One cut off by a restart is removed at the next start, and one that fails leaves nothing behind.
+- **Clear results.** The card shows the backup's name and size when it worked, and what went wrong and what to do when it didn't: no permission to write in the folder (with the user the app runs as), a full disk, a read-only folder, or a file where the folder should be. Settings checks the folder when it opens, so a problem shows before anyone presses the button. Each backup and each failure gets a line in the container log.
+- **Refuses a bad location.** The backups folder can't be the data folder itself, or inside the media or converted folder where the app deletes files. Settings shows why, and saving is refused.
+- Backup files can be read by the app's user and group (nobody:users on Unraid), and nobody else. The backups folder gets the right owner at start, like the data folder.
+- `src/cron.js`, the schedule reader (the app has no cron package). `test/backups.test.js` and `test/backup-schedule.test.js`, including daylight saving.
+
+### Fixed
+
+- **Google sign-in setups were refused by Docker Compose.** `docker-compose.yml` still required `OIDC_ADMIN_GROUP`, which Google setups (1.9.0) leave out. The app itself checks the sign-in settings when it starts.
+
+---
+
+## 1.10.0 (2026-12-07)
+
+The in-app backup is removed. Back up the data folder on the server instead.
+
+### Upgrade notes
+
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- Compose Down / Compose Up as usual. `.env`, `docker-compose.yml` and the Dockerfile are unchanged.
+- **Database:** on start, the app deletes its note of the last backup download (the `backup.last` setting). Nothing else changes.
+- **Backups you downloaded earlier still work.** They're a copy of the data folder's files, restored the same way (see `docs/admin.md`, "Restoring"). They hold the key to the passwords saved in Settings, so delete old ones you don't need.
+- **If you're on Unraid,** add the app's data folder to the Appdata Backup plugin if you want automatic backups.
+
+### Removed
+
+- **Settings > Backup** and its download (`/api/admin/backup`). A copy of the club's data, with the key that unlocks saved passwords, could be made from the web by any admin. Backups are now made on the server, away from the web. The app has no backup feature of any kind: nothing runs on a schedule, and there's no command to start one.
+- `src/backup.js`, its test, and the start-up step that cleared a cut-off backup's temporary copy (there are no temporary copies any more).
+
+### Changed
+
+- `docs/admin.md` explains backing up the data folder: the Appdata Backup plugin on Unraid, `tar` elsewhere. `docs/windows.md` has the commands for a Docker volume. The update steps in the README and the Unraid, Linux and Windows guides say to back up the data folder instead of downloading a backup.
+
+---
+
+## 1.9.1 (2026-12-07)
+
+Nothing piles up: leftover files and logs all have limits.
+
+### Upgrade notes
+
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- Compose Down / Compose Up as usual. `.env`, `docker-compose.yml` and the database are unchanged. The Dockerfile changed in one line (see below), so the image is rebuilt.
+- **Check your live compose file keeps the `logging:` lines** (max-size 10m, max-file 3). They're what limits the container log.
+
+### Fixed
+
+- **Leftover converted files are removed even with `AUTO_CLEANUP=false`.** Files from a failed, cancelled, replaced or interrupted conversion were only swept as part of the automatic cleanup of old movies, so with it switched off they stayed forever. They're now removed once a day old either way.
+- **The sweep never touches the conversion that's running**, even if its files look old (a long conversion's quality levels can).
+- **A conversion cancelled while its subtitles were being pulled out** (for example when the pick is changed at that moment) no longer reports back as finished. It now deletes what it made at once.
+- **A backup cut off by a restart** left a copy of the database in the container's temp folder. Those copies are removed at start-up.
+- Each movie's automatic-subtitles note in the settings is removed once the movie's files are gone.
+
+### Changed
+
+- **The database's journal file (`club.db-wal`) shrinks back to 16 MB at most** after a big write, instead of staying at its largest size.
+- **The Docker image only gets the app's own files.** It copied every `.js` file in the main folder, which included the code-style settings (`eslint.config.js`); now it copies `server.js` and `entry.js`.
+- `docs/admin.md` explains leftovers and log limits.
+
+### Added
+
+- `test/leftover-files.test.js`.
+
+---
+
+## 1.9.0 (2026-12-06)
+
+Sign-in with Google and other providers that don't have groups, without opening the club to everyone.
+
+### Upgrade notes
+
+- **Nothing to do if you use Authentik, Authelia or Pocket ID with `OIDC_ADMIN_GROUP`.** The new settings are optional for you, and sign-in works exactly as before.
+- No changes to `docker-compose.yml`, the Dockerfile or the database. `.env.example` has two new commented-out settings.
+
+### Added
+
+- **`ADMIN_EMAILS` and `ALLOWED_EMAILS`** in `.env`: who is an admin and who may join, by email address. This makes Google sign-in possible, and Microsoft or Apple should work the same way. Admins are always allowed in. Only addresses the provider has verified count. Anyone else sees a page that only says "This club is invite-only" (no way to ask for an invite), and no member record is made for them. The container log notes the refused address, each at most once a day and only the last 20 addresses, so retries can't fill it.
+- **The app won't start without both lists** when anyone can make an account with the sign-in provider (Google, Microsoft, Apple) or when `OIDC_ADMIN_GROUP` isn't set. The container log says what's missing. A club can't be opened to everyone with a Gmail address by mistake. A typo in a list (an entry that isn't an email address) also stops the start.
+- With Authentik and the others, `ALLOWED_EMAILS` can be used as an extra lock.
+- Google setup steps in `docs/authentication.md`, under "Who may join".
+- `test/who-may-join.test.js`.
+
+### Changed
+
+- `OIDC_ADMIN_GROUP` is no longer required when `ADMIN_EMAILS` and `ALLOWED_EMAILS` are set.
+
+---
+
 ## 1.8.2 (2026-12-06)
 
 Documentation only: a shorter README. Nothing about the app changed.

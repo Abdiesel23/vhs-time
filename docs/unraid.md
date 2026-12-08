@@ -48,7 +48,7 @@ Point Nginx Proxy Manager (or your proxy) at `http://<unraid-ip>:<PORT>`. Settin
 2. Replace the app files with the new release. Keep `.env`, `data`, `media` and any `docker-compose.override.yml`.
 3. **Compose Up**. The image is rebuilt and the database is updated by itself.
 
-Download a backup first (**Settings > Backup**) for peace of mind.
+Save a backup first for peace of mind (**Settings > Backups**, see [Backups](admin.md#backups)).
 
 ## Permissions
 

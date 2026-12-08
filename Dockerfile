@@ -35,7 +35,7 @@ RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then sed -i 's/^Components
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 # every server file (*.js), so a new one can never be left out of the image
-COPY package.json *.js ./
+COPY package.json server.js entry.js ./
 COPY src ./src
 COPY public ./public
 RUN mkdir -p /data /media

@@ -1062,6 +1062,11 @@ function createTranscoder({
             const vtt = `${id}-${Date.now()}.vtt`;
             if (await extractSubs(src, info, path.join(outDir, vtt))) subs = vtt;
           }
+          if (job.cancelled) {
+            // cancelled while the subtitles were being pulled out (that step can't be stopped): keep nothing
+            for (const f of [file, subs, hls && hls.dir]) remove(f);
+            return;
+          }
           done = true; // the work itself succeeded: a problem in what happens next isn't a failed conversion
           hooks.onDone({ action: p.action, shrink: !!p.shrink, file, subs, hls });
         } catch (e) {

@@ -96,7 +96,10 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('submit', async (e) => {
   const f = e.target;
-  if (f.id === 'adminSettingsForm') {
+  if (f.id === 'backupScheduleForm') {
+    e.preventDefault();
+    await actions.saveBackupSchedule(f);
+  } else if (f.id === 'adminSettingsForm') {
     e.preventDefault();
     try {
       await saveAdminSettings();

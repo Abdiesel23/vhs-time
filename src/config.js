@@ -18,6 +18,23 @@ const PROVIDER_NAME = process.env.OIDC_PROVIDER_NAME || 'Authentik';
 // flow). Optional; only a web address is accepted.
 const LEAVE_URL = /^https?:\/\/\S+$/i.test((process.env.LEAVE_URL || '').trim()) ? process.env.LEAVE_URL.trim() : '';
 const ADMIN_GROUP = (process.env.OIDC_ADMIN_GROUP || '').trim();
+// Lists of email addresses (separated by commas or spaces, any case), for sign-in providers that don't send groups.
+// ADMIN_EMAILS are admins; ALLOWED_EMAILS may join (admins always may). Only verified addresses count.
+const emailList = (v) => [
+  ...new Set(
+    String(v || '')
+      .toLowerCase()
+      .split(/[\s,;]+/)
+      .filter(Boolean),
+  ),
+];
+const ADMIN_EMAILS = emailList(process.env.ADMIN_EMAILS);
+const ALLOWED_EMAILS = emailList(process.env.ALLOWED_EMAILS);
+// Providers where anyone in the world can make an account. With these, the club must say who may join.
+const OPEN_PROVIDER =
+  /^https:\/\/(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|appleid\.apple\.com|gitlab\.com)(\/|$)/i.test(
+    String(process.env.OIDC_ISSUER || '').trim(),
+  );
 // Suggested watch night: alternates Thursday / Friday at this hour, in the club's time zone.
 const CLUB_TZ = schedule.validZone(process.env.CLUB_TIMEZONE || '') ? process.env.CLUB_TIMEZONE : 'UTC';
 const WATCH_HOUR = Math.min(23, Math.max(0, Math.round(Number(process.env.WATCH_NIGHT_HOUR || 21))));
@@ -47,7 +64,6 @@ const missing = [
   ['OIDC_CLIENT_ID', process.env.OIDC_CLIENT_ID],
   ['OIDC_CLIENT_SECRET', process.env.OIDC_CLIENT_SECRET],
   ['PUBLIC_URL', PUBLIC_URL],
-  ['OIDC_ADMIN_GROUP', ADMIN_GROUP],
 ]
   .filter(([, v]) => !v)
   .map(([k]) => k);
@@ -56,6 +72,23 @@ if (missing.length) {
     `Sign-in goes through ${PROVIDER_NAME}, so these settings are required in your .env file: ${missing.join(', ')}. See the README.`,
   );
   process.exit(1);
+}
+// Who may join and who is an admin. With a group (Authentik, Authelia, Pocket ID), the provider decides who exists.
+// Without one, or with a provider anyone can sign up to (Google...), the app refuses to start until both email lists
+// are set, so a club is never open to everyone with an account there.
+{
+  const notEmail = [...ADMIN_EMAILS, ...ALLOWED_EMAILS].filter((e) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+  const why = OPEN_PROVIDER
+    ? 'anyone can make an account with this sign-in provider'
+    : 'OIDC_ADMIN_GROUP is not set, so the provider says nothing about who belongs to the club';
+  let problem = '';
+  if (notEmail.length) problem = `These don't look like email addresses: ${notEmail.join(', ')}.`;
+  else if ((OPEN_PROVIDER || !ADMIN_GROUP) && (!ADMIN_EMAILS.length || !ALLOWED_EMAILS.length))
+    problem = `Set ADMIN_EMAILS and ALLOWED_EMAILS in your .env file: ${why}. Without them, the app won't start.`;
+  if (problem) {
+    console.error(`${problem} See docs/authentication.md, "Who may join".`);
+    process.exit(1);
+  }
 }
 const CONVERT_DIR = path.resolve(process.env.CONVERT_DIR || path.join(DATA_DIR, 'converted'));
 // Size limits for what gets streamed (admin Settings > Video quality). Defaults: 1080p, 6 Mbps.
@@ -81,6 +114,10 @@ const REAL_IP_HEADER = String(process.env.REAL_IP_HEADER || '')
   .toLowerCase();
 const AUTO_CLEANUP = (process.env.AUTO_CLEANUP || 'true').toLowerCase() !== 'false';
 const KEEP_ROUNDS = Math.max(1, Math.round(Number(process.env.KEEP_ROUNDS) || 2));
+// Settings > Backups saves here (BACKUP_PATH on the server; /backups in the container): "backups" in the data folder
+// unless BACKUP_PATH says otherwise.
+const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups'));
+const KEEP_BACKUPS = Math.min(100, Math.max(1, Math.round(Number(process.env.KEEP_BACKUPS) || 5)));
 
 module.exports = {
   PORT,
@@ -94,6 +131,9 @@ module.exports = {
   PROVIDER_NAME,
   LEAVE_URL,
   ADMIN_GROUP,
+  ADMIN_EMAILS,
+  ALLOWED_EMAILS,
+  OPEN_PROVIDER,
   CLUB_TZ,
   WATCH_HOUR,
   STARTED,
@@ -107,4 +147,6 @@ module.exports = {
   REAL_IP_HEADER,
   AUTO_CLEANUP,
   KEEP_ROUNDS,
+  BACKUP_DIR,
+  KEEP_BACKUPS,
 };

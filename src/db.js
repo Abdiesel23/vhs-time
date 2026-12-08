@@ -10,6 +10,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new Database(path.join(DATA_DIR, 'club.db'));
 db.pragma('journal_mode = WAL');
+db.pragma('journal_size_limit = 16777216'); // the -wal file shrinks back to 16 MB at most after a big write
 db.pragma('foreign_keys = ON');
 
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -254,5 +255,6 @@ db.exec(`CREATE TABLE IF NOT EXISTS stream_sessions (
 db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_week ON stream_sessions(week_id)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_key ON stream_sessions(stream_key, last_at)');
 db.exec('DROP TABLE IF EXISTS invites');
+db.exec("DELETE FROM settings WHERE key = 'backup.last'"); // left by the old download-style backup (removed in 1.10)
 
 module.exports = db;

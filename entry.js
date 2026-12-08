@@ -1,6 +1,6 @@
 'use strict';
 // Starts the app the way Unraid apps usually do: the container starts as root only long enough to make sure the folders
-// it writes to (data, media, converted copies) belong to PUID:PGID (99:100, nobody:users, by default) and are writable
+// it writes to (data, media, converted copies, backups) belong to PUID:PGID (99:100, nobody:users, by default) and are writable
 // by that user and group. Then it drops to that user for good and starts the app. So folders that Docker created as
 // root, or files copied in by another user, never stop the app again, and no chmod 777 is needed.
 const fs = require('fs');
@@ -12,9 +12,12 @@ const PUID = idFrom(process.env.PUID, 99);
 const PGID = idFrom(process.env.PGID, 100);
 
 if (process.getuid && process.getuid() === 0 && PUID !== 0) {
-  const dirs = [process.env.DATA_DIR || '/data', process.env.MEDIA_DIR || '/media', process.env.CONVERT_DIR].filter(
-    Boolean,
-  );
+  const dirs = [
+    process.env.DATA_DIR || '/data',
+    process.env.MEDIA_DIR || '/media',
+    process.env.CONVERT_DIR,
+    process.env.BACKUP_DIR,
+  ].filter(Boolean);
   let fixed = 0;
   const walk = (p, depth) => {
     let st;
