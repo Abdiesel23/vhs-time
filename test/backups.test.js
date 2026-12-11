@@ -1,7 +1,7 @@
 // Settings > Backups: a copy of what a fresh install needs, saved in the backups folder on the server. Nothing is
 // downloaded, media and converted copies stay out, only the newest few are kept, and a cut-off backup never looks
 // finished.
-process.env.KEEP_BACKUPS = '3';
+process.env.BACKUP_MAX_COUNT = '3';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'),
@@ -68,7 +68,7 @@ test('a backup holds the database, its keys and the restore steps, and nothing e
   // the reply and Settings list it, without the server's folder path
   assert.equal(r.body.backup.name, name);
   const s = (await call(ann, 'GET', '/api/admin/settings')).body.backups;
-  assert.equal(s.keep, 3);
+  assert.deepEqual(s.limits, { count: 3, totalMB: null });
   assert.deepEqual(
     s.list.map((b) => b.name),
     [name],
@@ -124,7 +124,7 @@ test('backups refuse to live where the app deletes files on its own', () => {
 test('newest first, even past ten in one second or across days, and a new one is never the one removed', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-'));
   let now = new Date(2026, 11, 7, 21, 0, 0);
-  const b = createBackups({ db, dataDir: DATA, backupDir: dir, keep: 3, clock: () => now });
+  const b = createBackups({ db, dataDir: DATA, backupDir: dir, maxCount: 3, clock: () => now });
   const made = [];
   for (let i = 0; i < 12; i++) made.push(b.make().backup.name); // all in the same second
   assert.deepEqual(

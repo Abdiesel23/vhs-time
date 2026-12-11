@@ -7,7 +7,8 @@
 //   .vapid.json    the push notification keys, so phones keep getting notifications after a restore
 //   RESTORE.txt    how to put it back
 // Not included: movie files, converted copies and the poster cache (fetched or made again), and .env, which the app
-// can't see: keep your own copy of it. Only the newest `keep` backups are kept.
+// can't see: keep your own copy of it. With BACKUP_MAX_COUNT or BACKUP_MAX_TOTAL_MB set, the oldest backups are deleted
+// to stay within them; without, every backup is kept.
 const fs = require('fs');
 const path = require('path');
 const cron = require('./cron');
@@ -77,13 +78,15 @@ function createBackups({
   db,
   dataDir,
   backupDir,
-  keep = 5,
+  maxCount = null, // how many backups to keep (null: no limit)
+  maxBytes = null, // how much space they may take up in all (null: no limit)
   version = '',
   avoid = [],
   clock = () => new Date(),
   settings = null, // for the schedule (backups.schedule) and the last scheduled result (backups.lastAuto)
   tz = 'UTC',
   log = console,
+  onResult = null, // told about every attempt: { ok, by, backup, removed, tooBig } or { ok: false, by, error }
 }) {
   // the backups must not sit where the app deletes files on its own (the converted folder, the media folder)
   const clash = avoid.find((d) => d && inside(path.resolve(backupDir), path.resolve(d)));
@@ -145,14 +148,27 @@ function createBackups({
     }
   }
 
-  function make() {
-    if (problem) throw Object.assign(new Error(problem), { status: 409, expose: true });
+  /** Saves a backup. `by` is who started it (an admin's name, or "the backup schedule"). */
+  function make(by = 'an admin') {
+    let out;
     try {
-      return save();
+      if (problem) throw Object.assign(new Error(problem), { status: 409, expose: true });
+      out = save();
     } catch (e) {
-      throw Object.assign(new Error(explain(e)), { status: 500, expose: true, cause: e });
+      const err = e.expose ? e : Object.assign(new Error(explain(e)), { status: 500, expose: true, cause: e });
+      report({ ok: false, by, error: err.message });
+      throw err;
     }
+    report({ ok: true, by, ...out });
+    return out;
   }
+  const report = (r) => {
+    try {
+      if (onResult) onResult(r);
+    } catch (e) {
+      log.error(`Telling about the backup failed: ${e.message}`);
+    }
+  };
 
   function save() {
     sweepUnfinished();
@@ -198,13 +214,25 @@ function createBackups({
       throw e;
     }
 
-    // keep only the newest ones
+    // stay within the limits, deleting the oldest first; the backup just made is never deleted
     const removed = [];
-    for (const old of list().slice(keep)) {
+    const drop = (old) => {
       fs.rmSync(path.join(backupDir, old.name), { recursive: true, force: true });
       removed.push(old.name);
+    };
+    if (maxCount) list().slice(maxCount).forEach(drop);
+    let tooBig = false;
+    if (maxBytes) {
+      const left = list();
+      let total = left.reduce((sum, b) => sum + b.bytes, 0);
+      while (total > maxBytes && left.length > 1) {
+        const old = left.pop();
+        drop(old);
+        total -= old.bytes;
+      }
+      tooBig = total > maxBytes; // only the new backup is left, and it's bigger than the limit on its own
     }
-    return { backup: list().find((b) => b.name === name), removed };
+    return { backup: list().find((b) => b.name === name), removed, tooBig };
   }
 
   // ── the schedule (Settings > Backups): a cron line in the club's time zone, checked by the server every 20 seconds ──
@@ -236,7 +264,7 @@ function createBackups({
     const at = new Date(now).toISOString();
     let result;
     try {
-      const { backup, removed } = make();
+      const { backup, removed, tooBig } = make('the backup schedule');
       const size =
         backup.bytes >= 1048576
           ? `${(backup.bytes / 1048576).toFixed(1)} MB`
@@ -245,7 +273,7 @@ function createBackups({
         at,
         minute,
         ok: true,
-        text: `Saved ${backup.name} (${size})${removed.length ? `, removed ${removed.length} older` : ''}.`,
+        text: `Saved ${backup.name} (${size})${removed.length ? `, removed ${removed.length} older` : ''}.${tooBig ? ` This backup is bigger than BACKUP_MAX_TOTAL_MB on its own, so it's the only one kept. Raise the limit to keep older ones.` : ''}`,
       };
       log.log(`Scheduled backup: ${result.text}`);
     } catch (e) {
@@ -267,9 +295,11 @@ function createBackups({
         /* shown as no upcoming runs */
       }
     const last = settings ? settings.get('backups.lastAuto', null) : null;
+    const all = list();
     return {
-      keep,
-      list: list(),
+      limits: { count: maxCount, totalMB: maxBytes ? Math.round(maxBytes / 1048576) : null },
+      used: all.reduce((sum, b) => sum + b.bytes, 0),
+      list: all,
       problem: check(),
       schedule: line,
       tz,
@@ -278,7 +308,7 @@ function createBackups({
     };
   }
 
-  return { list, make, check, sweepUnfinished, problem, keep, setSchedule, runScheduled, view };
+  return { list, make, check, sweepUnfinished, problem, maxCount, maxBytes, setSchedule, runScheduled, view };
 }
 
 module.exports = { createBackups, explain };

@@ -39,7 +39,7 @@ async function renderMemberLibrary() {
       </div>`;
   view.innerHTML = `
       <div class="weekhead"><h2>Library</h2></div>
-      <p class="muted">The current movie and last round's movie can be watched here. Older movies are removed to free up space, but their reviews stay in History.</p>
+      <p class="muted">The current movie and last round's movie can be watched here. Older movies are removed to free up space, but you can still rate and review them under Reviews.</p>
       <div class="card lib">
         ${cur ? item(cur.movie, `<div class="muted small">This round's movie</div>`, cur.status === 'watching' ? '<a class="btn sm primary" href="#/watch">Watch</a>' : '<span class="badge">Coming soon</span>') : ''}
         ${rows

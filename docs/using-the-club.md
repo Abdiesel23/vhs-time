@@ -27,14 +27,13 @@ A round is one movie. Every step runs on its own clock, so the club keeps moving
 3. **Getting the file.** The round waits while the movie is fetched by Radarr or added by an admin, then converted ([next sections](#getting-the-movie-radarr-or-by-hand)). After picking, the picker is told it's usually ready within an hour, and that everyone gets an email when it is.
 4. **Watching (2 weeks).** When the movie is ready, everyone is told, with the suggested watch nights.
    - **Watching:** people watch alone or together, whenever they like.
-   - **Reviews:** each person gives 1–5 stars and an optional review. Other people's reviews stay hidden until you've rated, so there are no spoilers.
+   - **Reviews:** each person gives 1–5 stars and an optional review, on the round page, under the video, or in the **Reviews** tab. Other people's reviews stay hidden until you've rated, so there are no spoilers.
    - **Watch nights:** the **first watch night** is set automatically, alternating Thursday and Friday at 9 PM in the club's time zone, at least 12 hours after the movie is ready. The picker or an admin can add an optional **second night** in the second week. Both nights come with calendar (.ics) invites.
 5. **Next round.** **14 days after the pick** (`CLUB_INTERVAL_DAYS`), the round ends with a recap and the next genre vote opens. An admin can finish a round early. A pick still waiting for its file is never ended automatically.
 
-<p align="center"><img src="../screenshots/history.jpg" alt="History: past movies with scores and reviews; last round's movie can still be watched"></p>
-<p align="center"><sub>History: past movies with scores and reviews; last round's movie can still be watched</sub></p>
+**The Reviews tab** lists this round's movie and every movie the club has picked before, newest first, each with its average score and your own rating. You can rate and review any of them there, even an old one you watched somewhere else, and see everyone else's reviews of it once you've rated it yourself (this round's score stays hidden until then too). At the top is the club's average: each finished movie's average score, counted once, whatever its number of reviews. Old links to History open the Reviews tab.
 
-**Last round's movie stays watchable** until the current round ends, from Library, History, or a "Missed last round's movie?" card that shows how many days are left. It has its own room and chat, so a group watching it never crosses over with a group watching the current movie.
+**Last round's movie stays watchable** until the current round ends, from Library, Reviews, or a "Missed last round's movie?" card that shows how many days are left. It has its own room and chat, so a group watching it never crosses over with a group watching the current movie.
 
 **Taking a break.** In My settings, anyone can switch on "I'm taking a break", either open-ended or until a date. While on a break they're skipped for picks (keeping their place), get no emails or notifications, and nobody waits on their vote. They can still watch and review.
 

@@ -72,7 +72,9 @@ const {
   LIBRARY_DIR,
   TRUST_PROXY,
   BACKUP_DIR,
-  KEEP_BACKUPS,
+  BACKUP_MAX_COUNT,
+  BACKUP_MAX_TOTAL_MB,
+  BACKUP_EMAIL_ADMINS,
   APP_VERSION,
 } = require('./src/config');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -189,16 +191,57 @@ const { HttpError, err, now, sha, parseCookies, fromOurSite } = require('./src/w
 // Posters go through the app (posters.js), so members' browsers never load them from the movie databases.
 const { createPosterCache } = require('./src/posters');
 const posters = createPosterCache({ dir: path.join(DATA_DIR, 'posters') });
+// Every admin hears about each backup, saved or failed, unless BACKUP_EMAIL_ADMINS=no
+function emailBackupResult(r) {
+  if (!BACKUP_EMAIL_ADMINS || !notifier.emailReady()) return;
+  const size = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const by = r.by === 'the backup schedule' ? 'the backup schedule' : `${r.by}, from Settings`;
+  let subject, lines;
+  if (r.ok) {
+    const all = backups.list();
+    subject = `${CLUB_NAME}: backup saved`;
+    lines = [
+      'A backup of the club was saved on the server.',
+      '',
+      `Backup: ${r.backup.name} (${size(r.backup.bytes)})`,
+      `Started by: ${by}`,
+      ...(r.removed.length
+        ? [`Removed to stay within the limits: ${r.removed.length} older backup${r.removed.length === 1 ? '' : 's'}`]
+        : []),
+      ...(r.tooBig
+        ? [
+            "Note: this backup is bigger than BACKUP_MAX_TOTAL_MB on its own, so it's the only one kept. Raise the limit to keep older ones.",
+          ]
+        : []),
+      `Backups on the server now: ${all.length}, ${size(all.reduce((s, b) => s + b.bytes, 0))} in all`,
+    ];
+  } else {
+    subject = `${CLUB_NAME}: backup FAILED`;
+    lines = [
+      'A backup of the club was attempted, but it failed. Nothing was saved.',
+      '',
+      `Why: ${r.error}`,
+      `Started by: ${by}`,
+    ];
+  }
+  lines.push('', `Settings: ${PUBLIC_URL}/#/settings`);
+  for (const a of emailList('admins'))
+    notifier
+      .sendEmail(a.contact_email, { subject, text: lines.join('\n'), kind: 'backup' })
+      .catch((e) => console.warn(`Could not email ${a.username} about the backup: ${e.message}`));
+}
 // Settings > Backups: copies saved on the server, in BACKUP_PATH (backup.js)
 const backups = createBackups({
   db,
   dataDir: DATA_DIR,
   backupDir: BACKUP_DIR,
-  keep: KEEP_BACKUPS,
+  maxCount: BACKUP_MAX_COUNT,
+  maxBytes: BACKUP_MAX_TOTAL_MB && BACKUP_MAX_TOTAL_MB * 1024 * 1024,
   version: APP_VERSION,
   avoid: [CONVERT_DIR, MEDIA_DIR],
   settings,
   tz: CLUB_TZ,
+  onResult: emailBackupResult,
 });
 setInterval(() => backups.runScheduled(), 20_000).unref(); // Settings > Backups > Schedule (a cron line)
 const { createVideos } = require('./src/videos');

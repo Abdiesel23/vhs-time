@@ -6,6 +6,126 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.16.0 (2026-12-10)
+
+Admins are emailed about every backup.
+
+### Upgrade notes
+
+- **On by default:** after updating, every admin with an email address gets an email each time a backup is attempted. To stop them, add `BACKUP_EMAIL_ADMINS=no` to `.env`. They need email to be set up (Settings > Email); without it, nothing is sent.
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- Compose Down / Compose Up as usual. `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Added
+
+- **`BACKUP_EMAIL_ADMINS`** (default `yes`): an email to every admin each time a backup is attempted, from the button or the schedule.
+  - **Saved:** the backup's name and size, who started it ("Ann, from Settings" or "the backup schedule"), any older backups removed to stay within the limits, and how many backups there are now and how much space they take.
+  - **Failed:** "backup FAILED" in the subject, the reason (for example no permission to write in the folder, or a full disk) and who started it.
+  - The email's last line says it's switched on or off in `.env`, not in Settings.
+  - Members never get these. `yes`/`no` (also `true`/`false`, `on`/`off`, `1`/`0`); anything else stops the app from starting, with the reason in the log.
+- `test/backup-email.test.js` and `test/backup-email-off.test.js`.
+
+---
+
+## 1.15.0 (2026-12-10)
+
+Optional limits for backups: how many, and how much space in all.
+
+### Upgrade notes
+
+- **Backups are no longer limited to 5 by default: every backup is kept unless you set a limit.** To limit them, add either or both to `.env` (the new `.env.example` has them commented out):
+  ```
+  BACKUP_MAX_COUNT=20
+  BACKUP_MAX_TOTAL_MB=500
+  ```
+  If your `.env` already has `KEEP_BACKUPS`, it keeps working as the count limit.
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- Compose Down / Compose Up as usual. `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Added
+
+- **`BACKUP_MAX_COUNT`:** how many backups to keep. When a new one makes one too many, the oldest is deleted.
+- **`BACKUP_MAX_TOTAL_MB`:** how much space all backups may take up. When a new one goes over, the oldest are deleted until they fit. The new backup is always kept, even if it's bigger than the limit on its own; the card and the log say so.
+- **Blank or left out means no limit.** A value that isn't a whole number of 1 or more (say `500MB` or `0`) stops the app from starting, with the reason in the log, so a typo can't quietly mean "no limit".
+- **The Backups card shows the limits and the space used** ("Keeps up to 20 backups and 500 MB in all… Now: 4 backups, 9.2 MB"). Without limits it says every backup is kept and how to set one. The list shows the newest ten, with a count of the rest.
+- `test/backup-limits.test.js`.
+
+### Removed
+
+- The fixed default of 5 backups (`KEEP_BACKUPS=5` in `.env.example`).
+
+---
+
+## 1.14.0 (2026-12-09)
+
+A rental tag at the top of the round page.
+
+### Upgrade notes
+
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Changed
+
+- **Once a movie is picked, the round page's "Current round" heading becomes a rental tag:** a red "RENTAL" block, a perforated line, then who picked the movie and the date to watch it by. On the last day it adds "· last day", and when the round's time is up it says so in red. On a phone the details sit under each other, so nothing is cut off. Hovering over it explains how long a round lasts, as the old badge did.
+- Who picked the movie is on the tag, so it's no longer repeated under the movie's title.
+- While the club is voting or picking, the heading is still "Current round". The menu, and the word "round" elsewhere, are unchanged.
+
+---
+
+## 1.13.0 (2026-12-08)
+
+History becomes **Reviews**: rate and review any movie the club has picked, see everyone else's, and the club's average.
+
+### Upgrade notes
+
+- **Delete two files from your GitHub folder** (copying over the top won't): `public/js/history.js` and `screenshots/history.jpg`.
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Added
+
+- **The Reviews tab** (it replaces History in the menu): this round's movie and every movie the club has picked before, newest first, each with its average score, the number of reviews and your own rating.
+  - **Rate and review any of them** right there, even an old movie whose file is long gone (say, one you watched somewhere else, or from before you joined). Several forms can be open at once; saving one leaves what's typed in the others alone.
+  - **Everyone's reviews** of a movie, under it, once you've rated it.
+  - **The club's average** at the top: each finished movie's average score, counted once whatever its number of reviews. This round's movie isn't counted until the round is over.
+  - A review saved here shows straight away on the round page and under the video, and the other way round.
+  - Old links and bookmarks to History open the Reviews tab.
+- `test/reviews-tab.test.js`.
+
+### Changed
+
+- **No spoilers on any movie:** everyone else's reviews now stay hidden until you've rated the movie yourself, on every movie, not only this round's (the round page, under the video, and the Reviews tab). Finished movies' average scores still show; this round's stays hidden until you've rated it, as before.
+- Small link-buttons ("Watch", "Add to calendar") are now the same size as the small buttons next to them.
+- The Library and the watch page point to Reviews instead of History. `docs/using-the-club.md` describes the Reviews tab.
+
+### Removed
+
+- `public/js/history.js` (replaced by `public/js/reviews.js`) and `screenshots/history.jpg` (it showed the old History page).
+
+---
+
+## 1.12.0 (2026-12-08)
+
+Rate and review the movie right under the video.
+
+### Upgrade notes
+
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- Compose Down / Compose Up as usual. `.env`, `docker-compose.yml`, the Dockerfile and the database are unchanged.
+
+### Added
+
+- **"Your rating" and "What everyone thought" under the video** on the watch page, the same as on the round page, as a reminder to review. It's there for last round's movie too, while it can still be watched.
+  - **The video isn't touched.** When anything in the club changes, the watch page only updates the review section's button and list, never the player, so playback carries on. Half-written reviews aren't interrupted either: text, cursor and selection stay put.
+  - **Both pages stay in step.** A review saved under the video shows on the round page and the other way round, and a half-written one follows you between them. Only one of the two pages shows at a time, so they share the same form.
+  - **New and edited reviews by others** appear under the video at the next update. The list only reloads when a review is added or changed, not on every update during playback.
+  - Full screen still shows only the video and chat.
+- The page data includes your own review and the review count for last round's movie, and when each movie's reviews last changed.
+- `test/watch-reviews.test.js`.
+
+---
+
 ## 1.11.1 (2026-12-07)
 
 Fixes to GitHub's checks, and clearer sign-in notes in the compose file. The app works the same as 1.11.0.

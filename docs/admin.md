@@ -92,7 +92,7 @@ Everything about your own setup belongs in `.env` (and `docker-compose.override.
 - subtitle files beside it
 - the converted copies
 
-It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). Each member's saved spot in a movie is deleted along with its files, and chat from before last round is deleted too. The movie stays in History with its reviews. Cleanup runs when a round ends, when a new movie is ready, every six hours, and at start. It only ever deletes files that were attached to a club movie, and only inside the media and data folders. Set `AUTO_CLEANUP=false` to turn it off.
+It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). Each member's saved spot in a movie is deleted along with its files, and chat from before last round is deleted too. The movie stays in the Reviews tab with its reviews, and can still be rated. Cleanup runs when a round ends, when a new movie is ready, every six hours, and at start. It only ever deletes files that were attached to a club movie, and only inside the media and data folders. Set `AUTO_CLEANUP=false` to turn it off.
 
 **Leftovers are always removed**, even with `AUTO_CLEANUP=false`. A conversion that failed, was cancelled, was replaced by **Prepare again**, or was cut off by a restart can leave files in the converted folder that no movie uses. They're deleted once they're a day old, never while a conversion is still working on them. A backup cut off by a restart is removed at the next start.
 
@@ -107,7 +107,14 @@ It keeps the current round's movie and the previous round's (`KEEP_ROUNDS=2`). E
 - `.vapid.json`: the push notification keys, so phones keep getting notifications after a restore.
 - `RESTORE.txt`: how to put it back.
 
-Each backup is a folder named by date and time. Only the newest `KEEP_BACKUPS` (5) are kept: older ones are deleted when a new one is saved, and the app never touches anything else in that folder.
+Each backup is a folder named by date and time. **By default every backup is kept.** To limit them, set either or both in `.env` (the example file has them commented out, at 20 backups and 500 MB):
+
+- `BACKUP_MAX_COUNT`: how many to keep. When a new backup makes one too many, the oldest is deleted.
+- `BACKUP_MAX_TOTAL_MB`: how much space all backups may take up. When a new backup goes over, the oldest are deleted until they fit. The new one is always kept, even if it's bigger than the limit on its own (the card says so).
+
+The card shows the limits and how many backups there are and how much space they take. The app never touches anything else in the backups folder.
+
+**Emails about backups.** Every admin with an email address gets an email each time a backup is attempted, from the button or the schedule: "backup saved" with its name and size (and anything removed to stay within the limits), or "backup FAILED" with the reason. Set `BACKUP_EMAIL_ADMINS=no` in `.env` to stop them. They need email to be set up (Settings > Email); without it, nothing is sent.
 
 What's left out: movie files, converted copies and the poster cache (fetched or made again), and **your `.env` file**, which the app can't see. Keep your own copy of `.env`: it holds your settings and keys.
 

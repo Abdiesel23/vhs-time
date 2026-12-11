@@ -25,6 +25,24 @@ function dueBadge(w) {
   const days = Math.ceil(ms / 864e5);
   return `<span class="badge" title="${esc(tip)}">Watch by ${d} · ${days > 1 ? plural(days, 'day') + ' left' : 'last day'}</span>`;
 }
+// Once a movie is picked, the round's heading becomes a rental tag: who picked the movie and when to watch it by.
+function rentalTagHTML(w) {
+  const tip = `Each round lasts ${state.cfg.intervalDays} days from the pick. Then the next genre vote opens automatically.`;
+  let by = '';
+  if (w.dueAt) {
+    const ms = Date.parse(w.dueAt) - Date.now();
+    const d = new Date(w.dueAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    by =
+      ms <= 0
+        ? '<b class="late">Time is up</b>'
+        : ms <= 864e5
+          ? `<b>${d}</b> <span class="last">· last day</span>`
+          : `<b>${d}</b>`;
+  }
+  return `<div class="rental" title="${esc(tip)}"><h2>Rental</h2><div class="rental-info">${
+    w.picker ? `<span><small>Picked by</small> <b>${esc(w.picker.username)}</b></span>` : ''
+  }${by ? `<span><small>Watch by</small> ${by}</span>` : ''}</div></div>`;
+}
 function onlineLine() {
   const names = state.S.members.filter((m) => m.online && m.id !== state.me.id).map((m) => m.username);
   return names.length ? `<span class="badge good">● ${esc(names.join(', '))} online now</span>` : '';
@@ -326,7 +344,7 @@ function awaitingHTML(w) {
   const m = w.movie;
   if (!m) return '<div class="empty"><h2>This pick is no longer available</h2></div>';
   return `
-      <div class="weekhead"><h2>Current round</h2><span class="badge accent">${esc(w.genre)}</span>${dueBadge(w)}${onlineLine()}</div>
+      <div class="weekhead">${rentalTagHTML(w)}${onlineLine()}</div>
       ${stepsHTML('awaiting')}
       <div class="card hero">
         ${posterHTML(m)}
@@ -335,7 +353,6 @@ function awaitingHTML(w) {
           ${m.runtime ? `<div class="muted small mt-neg mb-2">${runtimeBadge(m.runtime)}</div>` : ''}
           <div class="meta">
             <span class="badge accent">${esc(w.genre)}</span>
-            ${w.picker ? `<span class="muted small">picked by <b>${esc(w.picker.username)}</b></span>` : ''}
             ${prepBadge(m.prep, m.fetch && m.fetch.active ? 'Radarr is getting it' : 'Waiting for the video file')}
           </div>
           <p>${esc(m.description)}</p>
@@ -448,22 +465,10 @@ function watchNightHTML(w) {
 function watchingHTML(w) {
   const m = w.movie;
   if (!m) return '<div class="empty"><h2>This movie is no longer available</h2></div>';
-  if (state.draft.movieId !== m.id)
-    state.draft = {
-      movieId: m.id,
-      rating: (w.myReview && w.myReview.rating) || 0,
-      body: (w.myReview && w.myReview.body) || '',
-    };
   const st = w.stats || { n: 0, avg: null };
   const others = state.S.members.filter((x) => x.online && x.id !== state.me.id);
-  const stars = [1, 2, 3, 4, 5]
-    .map(
-      (n) =>
-        `<button type="button" class="${state.draft.rating >= n ? 'on' : ''}" data-act="star" data-v="${n}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`,
-    )
-    .join('');
   return `
-      <div class="weekhead"><h2>Current round</h2>${dueBadge(w)}${onlineLine()}</div>
+      <div class="weekhead">${rentalTagHTML(w)}${onlineLine()}</div>
       ${stepsHTML('watching')}
       <div class="card hero">
         ${posterHTML(m)}
@@ -473,7 +478,6 @@ function watchingHTML(w) {
           <div class="meta">
             <span class="tag">Now showing</span>
             <span class="badge accent">${esc(w.genre)}</span>
-            ${w.picker ? `<span class="muted small">picked by <b>${esc(w.picker.username)}</b></span>` : ''}
             ${st.n ? (st.avg != null ? `${starsHTML(st.avg)} <span class="muted small">${st.avg.toFixed(1)} · ${plural(st.n, 'review')}</span>` : `<span class="muted small">${plural(st.n, 'review')} so far · rate it to see the score</span>`) : ''}
           </div>
           <p>${esc(m.description)}</p>
@@ -485,17 +489,33 @@ function watchingHTML(w) {
           </div>
         </div>
       </div>
-      <div class="card">
+      ${reviewCardsHTML(m.id, w.myReview)}
+      ${state.me.isAdmin ? `<div class="row"><button data-act="finishWeek">Finish the round now &amp; start the next vote</button>${w.dueAt ? `<span class="muted small">Otherwise the next round starts by itself on ${esc(fmtNight(w.dueAt))}.</span>` : ''}</div>` : ''}`;
+}
+/**
+ * "Your rating" and "What everyone thought", on the round page and under the video on the watch page. Only one of the
+ * two pages is ever showing, so they share the same ids and handlers. The draft is shared too: a half-written review
+ * follows you from one page to the other.
+ */
+export function reviewCardsHTML(movieId, myReview) {
+  if (state.draft.movieId !== movieId)
+    state.draft = { movieId, rating: (myReview && myReview.rating) || 0, body: (myReview && myReview.body) || '' };
+  const stars = [1, 2, 3, 4, 5]
+    .map(
+      (n) =>
+        `<button type="button" class="${state.draft.rating >= n ? 'on' : ''}" data-act="star" data-v="${n}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`,
+    )
+    .join('');
+  return `<div class="card">
         <h3>Your rating</h3>
         <form id="reviewForm">
           <div class="starpick" role="group" aria-label="Rating">${stars}</div>
           <div class="field mt-2"><label for="rvBody">Review (optional)</label>
             <textarea id="rvBody" maxlength="2000" placeholder="What did you think?">${esc(state.draft.body)}</textarea></div>
-          <button class="primary">${w.myReview ? 'Update review' : 'Save review'}</button>
+          <button class="primary" id="rvSave">${myReview ? 'Update review' : 'Save review'}</button>
         </form>
       </div>
-      <div class="card"><h3>What everyone thought</h3><div id="reviews" class="muted">Loading...</div></div>
-      ${state.me.isAdmin ? `<div class="row"><button data-act="finishWeek">Finish the round now &amp; start the next vote</button>${w.dueAt ? `<span class="muted small">Otherwise the next round starts by itself on ${esc(fmtNight(w.dueAt))}.</span>` : ''}</div>` : ''}`;
+      <div class="card"><h3>What everyone thought</h3><div id="reviews" class="muted">Loading...</div></div>`;
 }
 export function reviewsHTML(r) {
   if (r.hidden)
@@ -511,7 +531,7 @@ export function reviewsHTML(r) {
     )
     .join('');
 }
-async function fillReviews(movieId) {
+export async function fillReviews(movieId) {
   const box = () => $('#reviews');
   if (reviewsCache[movieId] && box()) box().innerHTML = reviewsHTML(reviewsCache[movieId]);
   try {

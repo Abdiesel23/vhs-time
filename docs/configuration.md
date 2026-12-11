@@ -38,7 +38,9 @@ Set these in `.env` (see `.env.example`). Many of the app's settings can also be
 | `CONTAINER_NAME` | `vhs-time` | Name of the container |
 | `DATA_PATH` | `./data` | Host folder for the database, settings and converted copies |
 | `BACKUP_PATH` | `backups` in the data folder | Host folder where Settings > Backups saves copies. Not inside the media folder or the converted copies |
-| `KEEP_BACKUPS` | `5` | How many backups to keep (1 to 100); older ones are deleted when a new one is saved |
+| `BACKUP_MAX_COUNT` | *(no limit)* | How many backups to keep. When a new one goes over, the oldest is deleted. (`KEEP_BACKUPS`, the old name, still works) |
+| `BACKUP_EMAIL_ADMINS` | `yes` | Email every admin each time a backup is attempted (from Settings or the schedule), saying whether it was saved or failed and why. `no` turns it off |
+| `BACKUP_MAX_TOTAL_MB` | *(no limit)* | How much space all backups may take up, in MB. When a new one goes over, the oldest are deleted until they fit; the new one is always kept |
 | `MEDIA_PATH` | `./media` | Host folder for the club's movie files |
 | `LIBRARY_PATH` | *(empty library folder in the data folder)* | Your main movie library, read-only, for Radarr copies |
 | `PUID`, `PGID`, `UMASK` | `99`, `100`, `002` | User, group and file mode the app runs with. `99:100` is Unraid's; use your own (usually `1000:1000`) on other Linux |

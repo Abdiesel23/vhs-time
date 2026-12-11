@@ -137,7 +137,8 @@ button.primary:hover {
 button.danger {
   color: var(--danger);
 }
-button.sm {
+button.sm,
+a.btn.sm {
   padding: 0.3rem 0.65rem;
   font-size: 0.85rem;
 }
@@ -217,6 +218,70 @@ label {
   margin: 1.25rem 0 0.25rem;
 }
 
+/* the round's heading once a movie is picked: a rental tag, with a perforated line between "RENTAL" and the details */
+.rental {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  border-radius: 4px;
+  overflow: hidden;
+  color: #1b1410;
+  background: #f3ead6;
+  line-height: 1;
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.25),
+    0 3px 8px rgba(0, 0, 0, 0.25);
+}
+.rental h2 {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 8px 12px 7px 10px;
+  background: #c8231b;
+  color: #f3ead6;
+  font-size: 0.82rem;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+.rental-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 12px 6px 16px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  background: radial-gradient(circle, var(--bg) 1.6px, transparent 2px) left center / 6px 7px repeat-y;
+}
+.rental-info small {
+  margin-right: 1px;
+  color: #8b7c67;
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.rental-info .last {
+  color: #8b7c67;
+  font-weight: 600;
+}
+.rental-info .late {
+  color: #c8231b;
+}
+/* on a phone the details go under each other, so nothing is cut off */
+@media (max-width: 520px) {
+  .rental-info {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+  }
+}
+/* the rating form and everyone's reviews, under the player on the watch page */
+.watch-review {
+  margin-top: 18px;
+}
 .ok-text {
   color: var(--good);
 }

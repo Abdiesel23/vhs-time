@@ -123,6 +123,10 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
       text: `Don't want these emails? Turn them off in My settings: ${base}/#/me`,
       url: `${base}/#/me`,
     },
+    backup: base && {
+      text: `You get this as an admin. Backup emails are switched on or off with BACKUP_EMAIL_ADMINS in the server's .env file.`,
+      url: `${base}/#/settings`,
+    },
     admin: base && {
       text: `You get this as an admin. Choose which admin emails you get in Settings: ${base}/#/settings`,
       url: `${base}/#/settings`,

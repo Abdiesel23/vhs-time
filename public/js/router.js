@@ -3,10 +3,10 @@ import { state } from './state.js';
 import { renderAdminSettings } from './admin-settings.js';
 import { $$ } from './helpers.js';
 import { actions } from './actions.js';
-import { renderHistory } from './history.js';
 import { renderHome, tickDeadline } from './home.js';
 import { renderLibrary } from './library.js';
 import { renderMembers } from './members.js';
+import { renderReviews } from './reviews.js';
 import { teardownParty } from './party.js';
 import { renderStreams, stopStreams } from './streams.js';
 import { renderWatch } from './watch.js';
@@ -20,7 +20,12 @@ export function navigate() {
     setTimeout(() => actions.mySettings());
     return navigate();
   }
-  let next = ['home', 'watch', 'history', 'library', 'streams', 'members', 'settings'].includes(wanted)
+  if (wanted === 'history') {
+    // History became Reviews (1.13): old links and bookmarks still land there
+    history.replaceState(null, '', '#/reviews');
+    return navigate();
+  }
+  let next = ['home', 'watch', 'reviews', 'library', 'streams', 'members', 'settings'].includes(wanted)
     ? wanted
     : 'home';
   if (['members', 'settings', 'streams'].includes(next) && !state.me.isAdmin) next = 'home';
@@ -39,6 +44,6 @@ export function renderRoute(fromState) {
   else if (state.route === 'members') renderMembers();
   else if (!fromState && state.route === 'streams') renderStreams();
   else if (state.route === 'settings') renderAdminSettings();
-  else if (!fromState && state.route === 'history') renderHistory();
+  else if (!fromState && state.route === 'reviews') renderReviews();
   else if (!fromState && state.route === 'library') renderLibrary();
 }

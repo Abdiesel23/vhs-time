@@ -73,6 +73,20 @@ ${
 // ── backups card ──
 const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 // in the club's time zone (the schedule's), whatever the admin's own device uses
+// how many backups are kept, and how much space they take up
+const keptHTML = (b) => {
+  const { count, totalMB } = b.limits || {};
+  const rule =
+    count && totalMB
+      ? `Keeps up to ${plural(count, 'backup')} and ${totalMB} MB in all; the oldest are deleted first.`
+      : count
+        ? `Keeps up to ${plural(count, 'backup')}; the oldest are deleted first.`
+        : totalMB
+          ? `Keeps up to ${totalMB} MB of backups in all; the oldest are deleted first.`
+          : 'Keeps every backup (no limit is set): delete old ones yourself, or set <code>BACKUP_MAX_COUNT</code> or <code>BACKUP_MAX_TOTAL_MB</code> in .env.';
+  const now = b.list.length ? `${plural(b.list.length, 'backup')}, ${fmtBytes(b.used || 0)}` : 'no backups yet';
+  return `${rule} <span class="muted">Now: ${now}.</span>`;
+};
 const when = (iso, tz) =>
   new Date(iso).toLocaleString([], {
     timeZone: tz,
@@ -106,15 +120,19 @@ export function backupCardHTML(b, note = null, schedNote = null) {
     : '<p class="small" id="backupInfo" role="status"></p>';
   const rows = b.list.length
     ? `<ul class="small">${b.list
+        .slice(0, 10) // the newest ten; the rest are counted below
         .map(
           (x) =>
             `<li>${esc(new Date(x.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))} <span class="muted">· ${esc(x.name)} · ${fmtBytes(x.bytes)}</span></li>`,
         )
-        .join('')}</ul>`
+        .join(
+          '',
+        )}${b.list.length > 10 ? `<li class="muted">and ${plural(b.list.length - 10, 'older backup')}</li>` : ''}</ul>`
     : '<p class="muted small">No backups saved yet.</p>';
   return `<div class="card mt-4" id="backupCard">
         <h3 class="mt-0">Backups</h3>
-        <p class="muted small">Saves a copy of the database and its keys in the backups folder on your server (inside the data folder, or <code>BACKUP_PATH</code> in .env), while the club keeps running. Nothing is downloaded. Movie files, converted copies and your .env file aren't included: keep your own copy of .env. The newest ${esc(b.keep)} are kept; <code>RESTORE.txt</code> in each explains how to put it back.</p>
+        <p class="muted small">Saves a copy of the database and its keys in the backups folder on your server (inside the data folder, or <code>BACKUP_PATH</code> in .env), while the club keeps running. Nothing is downloaded. Movie files, converted copies and your .env file aren't included: keep your own copy of .env. <code>RESTORE.txt</code> in each explains how to put it back.</p>
+        <p class="small">${keptHTML(b)}</p>
         ${b.problem && !(note && !note.ok) ? `<p class="error">Can't save backups right now. ${esc(b.problem)}</p>` : ''}
         <div class="row"><button class="btn" data-act="saveBackup">Save a backup now</button></div>
         ${result}

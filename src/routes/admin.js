@@ -279,11 +279,11 @@ module.exports = function registerAdminRoutes(ctx) {
   // Settings > Backups: saves a copy into the backups folder on the server (see backup.js). Nothing is downloaded.
   app.post('/api/admin/backups', auth, adminOnly, rateLimit(10, 3600e3), (req, res) => {
     try {
-      const { backup, removed } = backups.make();
+      const { backup, removed, tooBig } = backups.make(req.user.username);
       console.log(
         `${req.user.username} saved a backup: ${backup.name} (${Math.round(backup.bytes / 1024)} KB)${removed.length ? `, removed ${removed.length} older` : ''}`,
       );
-      res.json({ ok: true, backup, removed: removed.length, list: backups.list(), view: backups.view() });
+      res.json({ ok: true, backup, removed: removed.length, tooBig, list: backups.list(), view: backups.view() });
     } catch (e) {
       console.error(`Backup failed: ${e.message}${e.cause ? ` (${e.cause.code || e.cause.message})` : ''}`);
       res.status(e.status === 409 ? 409 : 500).json({ error: e.message, list: backups.list() });

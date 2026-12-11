@@ -22,6 +22,7 @@ import { installHTML } from './notifications.js';
 import { setMode } from './party.js';
 import { refresh } from './realtime.js';
 import { manageSubs } from './subtitles.js';
+import { findReviewItem, reviewFormHTML } from './reviews.js';
 
 export const actions = {
   async logout() {
@@ -231,7 +232,7 @@ export const actions = {
         r.backup.bytes >= 1048576
           ? `${(r.backup.bytes / 1048576).toFixed(1)} MB`
           : `${Math.max(1, Math.round(r.backup.bytes / 1024))} KB`;
-      const text = `Backup saved: ${r.backup.name} (${mb}).${r.removed ? ` Removed ${plural(r.removed, 'older backup')}.` : ''}`;
+      const text = `Backup saved: ${r.backup.name} (${mb}).${r.removed ? ` Removed ${plural(r.removed, 'older backup')}.` : ''}${r.tooBig ? " This backup is bigger than BACKUP_MAX_TOTAL_MB on its own, so it's the only one kept. Raise the limit to keep older ones." : ''}`;
       if (state.adminSettings && r.view) state.adminSettings.backups = r.view;
       show(r.list, '', { ok: true, text });
       toast('Backup saved.', 'ok');
@@ -444,6 +445,30 @@ export const actions = {
   star(el) {
     state.draft.rating = Number(el.dataset.v);
     $$('.starpick button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) <= state.draft.rating));
+  },
+  // the Reviews tab: open, close and fill in the rating form under one movie
+  rvOpen(el) {
+    const box = $('#rf-' + el.dataset.id);
+    const r = findReviewItem(el.dataset.id);
+    if (!box || !r) return;
+    if (box.innerHTML) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = reviewFormHTML(r);
+    const t = box.querySelector('textarea');
+    if (t) t.focus();
+  },
+  rvClose(el) {
+    const box = $('#rf-' + el.dataset.id);
+    if (box) box.innerHTML = '';
+  },
+  rvStar(el) {
+    const form = el.closest('form');
+    form.dataset.rating = el.dataset.v;
+    form
+      .querySelectorAll('.starpick button')
+      .forEach((b) => b.classList.toggle('on', Number(b.dataset.v) <= Number(el.dataset.v)));
   },
   react(el) {
     if (state.socket && state.party) state.socket.emit('party:reaction', el.dataset.e);

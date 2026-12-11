@@ -117,7 +117,29 @@ const KEEP_ROUNDS = Math.max(1, Math.round(Number(process.env.KEEP_ROUNDS) || 2)
 // Settings > Backups saves here (BACKUP_PATH on the server; /backups in the container): "backups" in the data folder
 // unless BACKUP_PATH says otherwise.
 const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR || path.join(DATA_DIR, 'backups'));
-const KEEP_BACKUPS = Math.min(100, Math.max(1, Math.round(Number(process.env.KEEP_BACKUPS) || 5)));
+// Limits for Settings > Backups: how many to keep, and how much space they may take up in all (in MB). Blank or left
+// out means no limit. When a new backup goes over one, the oldest are deleted first. KEEP_BACKUPS is the old name.
+function backupLimit(name, oldName) {
+  const raw = String(process.env[name] ?? (oldName && process.env[oldName]) ?? '').trim();
+  if (!raw) return null;
+  if (!/^\d+$/.test(raw) || Number(raw) < 1) {
+    console.error(`${name} must be a whole number of 1 or more (it's "${raw}"), or left out for no limit.`);
+    process.exit(1);
+  }
+  return Number(raw);
+}
+const BACKUP_MAX_COUNT = backupLimit('BACKUP_MAX_COUNT', 'KEEP_BACKUPS');
+const BACKUP_MAX_TOTAL_MB = backupLimit('BACKUP_MAX_TOTAL_MB');
+// Email every admin about each backup, saved or failed (manual or scheduled). Yes unless set to no.
+const BACKUP_EMAIL_ADMINS = (() => {
+  const raw = String(process.env.BACKUP_EMAIL_ADMINS || '')
+    .trim()
+    .toLowerCase();
+  if (!raw || ['yes', 'true', '1', 'on'].includes(raw)) return true;
+  if (['no', 'false', '0', 'off'].includes(raw)) return false;
+  console.error(`BACKUP_EMAIL_ADMINS must be yes or no (it's "${process.env.BACKUP_EMAIL_ADMINS}").`);
+  process.exit(1);
+})();
 
 module.exports = {
   PORT,
@@ -148,5 +170,7 @@ module.exports = {
   AUTO_CLEANUP,
   KEEP_ROUNDS,
   BACKUP_DIR,
-  KEEP_BACKUPS,
+  BACKUP_MAX_COUNT,
+  BACKUP_MAX_TOTAL_MB,
+  BACKUP_EMAIL_ADMINS,
 };

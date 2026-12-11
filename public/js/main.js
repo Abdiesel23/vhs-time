@@ -1,6 +1,7 @@
 // Starts the page: wires up the global events, registers the service worker, and boots.
 import { state } from './state.js';
 import { actions } from './actions.js';
+import { saveInlineReview } from './reviews.js';
 import { renderAdminSettings, saveAdminSettings } from './admin-settings.js';
 import { boot } from './boot.js';
 import { $, api, localStore, renameOldKeys, toast } from './helpers.js';
@@ -108,6 +109,9 @@ document.addEventListener('submit', async (e) => {
     } catch (er) {
       $('#settingsErr').textContent = er.message;
     }
+  } else if (f.classList.contains('rv-inline')) {
+    e.preventDefault();
+    await saveInlineReview(f);
   } else if (f.id === 'reviewForm') {
     e.preventDefault();
     if (!state.draft.rating) return toast('Pick a star rating first', 'err');

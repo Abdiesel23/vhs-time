@@ -2,7 +2,7 @@
 import { state } from './state.js';
 import { TV_ICON, castPrepare } from './cast.js';
 import { $, esc, view } from './helpers.js';
-import { nextNight, runtimeBadge } from './home.js';
+import { fillReviews, nextNight, reviewCardsHTML, runtimeBadge } from './home.js';
 import { setupParty, teardownParty } from './party.js';
 import { GEAR_ICON, attachVideo } from './quality.js';
 import { FS_ICON, resizeHintSeen, setupLayout } from './watch-layout.js';
@@ -14,6 +14,20 @@ export function availabilityText(prev) {
   const days = Math.ceil((Date.parse(prev.until) - Date.now()) / 864e5);
   return days > 1 ? `Available to watch for ${days} more days` : 'Last day to watch';
 }
+// The rating form and everyone's reviews, under the player. It's drawn with the page, and afterwards only its parts
+// that change are updated (never the form itself, so typing isn't interrupted, and never anything near the video).
+let reviewsShown = ''; // which movie, and when its latest review was saved, the list was last loaded for
+function updateReviews(m, w) {
+  const box = $('#watchReview');
+  if (!box) return;
+  const save = $('#rvSave');
+  if (save) save.textContent = w.myReview ? 'Update review' : 'Save review';
+  const key = `${m.id}|${(w.stats && w.stats.n) || 0}|${(w.stats && w.stats.changed) || ''}`;
+  if (key !== reviewsShown) {
+    reviewsShown = key;
+    fillReviews(m.id);
+  }
+}
 export function renderWatch() {
   const prev = state.S.previous;
   const cur = state.S.week && state.S.week.status === 'watching' && state.S.week.movie ? state.S.week : null;
@@ -23,7 +37,7 @@ export function renderWatch() {
     teardownParty();
     view.innerHTML = isCurrent
       ? `<div class="empty"><h2>Nothing to watch yet</h2><p>The movie shows up here once the current round's pick is made.</p>${prev ? `<p>Meanwhile, last round's movie, <b>${esc(prev.movie.title)}</b>, is still up. <span class="muted">${esc(availabilityText(prev))}.</span></p><a class="btn primary" href="#/watch/${prev.weekId}">Watch ${esc(prev.movie.title)}</a> ` : ''}<a class="btn" href="#/home">Back to the current round</a></div>`
-      : `<div class="empty"><h2>No longer available</h2><p>That movie's file was removed to free up space. Its reviews are still in History.</p><a class="btn" href="#/watch">Watch the current movie</a></div>`;
+      : `<div class="empty"><h2>No longer available</h2><p>That movie's file was removed to free up space. You can still rate and review it under Reviews.</p><a class="btn" href="#/watch">Watch the current movie</a></div>`;
     return;
   }
   const weekId = isCurrent ? target.id : target.weekId;
@@ -42,6 +56,7 @@ export function renderWatch() {
     // keep the player running
     const h = $('.weekhead');
     if (h) h.innerHTML = head;
+    updateReviews(m, w);
     return;
   }
   teardownParty();
@@ -85,7 +100,10 @@ export function renderWatch() {
           <button type="button" class="sm" id="fsChat" aria-pressed="false">Show chat</button>
           <button type="button" class="sm" id="fsExit">Exit full screen</button>
         </div>
-      </div>`;
+      </div>
+      <div class="watch-review" id="watchReview">${reviewCardsHTML(m.id, w.myReview)}</div>`;
+  reviewsShown = '';
+  updateReviews(m, w);
   setupParty(m, weekId);
   setupLayout();
   attachVideo(state.party, m);

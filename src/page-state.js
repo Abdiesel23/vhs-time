@@ -36,6 +36,9 @@ function createPageState({
   const { getMovie, isFile, mediaPath, movieView } = videos;
 
   /** Last round's movie, while its file is still kept: anyone can still watch it (with its own room and chat). */
+  const lastReviewAt = (movieId) =>
+    db.prepare('SELECT MAX(updated_at) t FROM reviews WHERE movie_id = ?').get(movieId).t || null;
+
   function previousRound() {
     const cur = currentWeek();
     if (!cur) return null;
@@ -154,6 +157,7 @@ function createPageState({
             null;
           const st = reviewStats(m.id);
           week.stats = week.myReview ? st : { n: st.n, avg: null }; // the score stays hidden until this member has rated
+          week.stats.changed = lastReviewAt(m.id); // so the watch page knows when to reload the reviews
         }
         if (w.status === 'watching' || w.status === 'awaiting') {
           week.watchNights = watchNights(w).map((x) => ({
@@ -174,6 +178,13 @@ function createPageState({
       }
     }
     out.week = week;
+    if (out.previous) {
+      // reviews for last round's movie can still be written under its video
+      const pm = out.previous.movie.id;
+      out.previous.myReview =
+        db.prepare('SELECT rating, body FROM reviews WHERE movie_id = ? AND user_id = ?').get(pm, user.id) || null;
+      out.previous.stats = { n: reviewStats(pm).n, changed: lastReviewAt(pm) };
+    }
     if (!user.is_admin) {
       // what went wrong while preparing (file paths, ffmpeg messages) is for admins
       for (const mv of [week.movie, out.previous && out.previous.movie])
