@@ -2,6 +2,8 @@ services:
   vhs-time:
     build: .
     pull_policy: build # always build from the files in this folder (never tries to download an image)
+    # Or use the published image instead of building it: replace the two lines above with
+    #   image: ghcr.io/abdiesel23/vhs-time:latest
     container_name: ${CONTAINER_NAME:-vhs-time}
     restart: unless-stopped
     # NVIDIA graphics card: set DOCKER_RUNTIME=nvidia and FFMPEG_HWACCEL=nvenc in .env. Left empty, Docker's normal runtime is used.

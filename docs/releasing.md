@@ -17,6 +17,18 @@ GitHub attaches the source code as `.zip` and `.tar.gz` to every release, so peo
 
 **Releasing two versions at once** (say 1.1.0 was never pushed, and 1.1.1 is ready too): you only need the newest tag. Push everything, tag `v1.1.1`, and paste both changelog sections into its release, newest first.
 
+## The published image
+
+Publishing a release on GitHub also builds the Docker image and publishes it to `ghcr.io/abdiesel23/vhs-time` (the **Publish image** workflow, on the **Actions** tab), for 64-bit Intel/AMD and ARM. It's tagged with the version (`1.16.0`), its minor line (`1.16`) and `latest`. That's what the Unraid template installs. It takes about 10–20 minutes; wait for it to finish before telling people to update.
+
+**The first time only:**
+
+1. **Test it before your first release:** on the Actions tab, open **Publish image** and click **Run workflow** (on `main`). It builds the image and tags it `main`, not `latest`, so nothing points at it yet. If it fails, send me the log.
+2. **Make the package public.** New packages start private, so nobody else (not even your Unraid server, without signing in) can download it. On your GitHub profile, go to **Packages**, open **vhs-time**, then **Package settings**, and under **Danger Zone** choose **Change visibility: Public**.
+3. Check the package page shows the repository under **Connected repository**. If not, connect it there.
+
+A pre-release (marked as such on GitHub) is published with its version tag but doesn't become `latest`.
+
 ## Dependabot updates
 
 GitHub's Dependabot (set up in `.github/dependabot.yml`) opens pull requests when something the app uses has a newer

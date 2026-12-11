@@ -6,6 +6,26 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.17.0 (2026-12-10)
+
+An official Docker image, published with each release, and an Unraid template.
+
+### Upgrade notes
+
+- **Nothing changes for your Compose setup.** It still builds the image from the app's files. To use the published image instead, see the comment at the top of `docker-compose.yml`.
+- **After pushing, before releasing:** test the image build once (Actions tab > **Publish image** > **Run workflow**). After the first release, **make the package public** (Packages > vhs-time > Package settings > Change visibility). The steps are in `docs/releasing.md`, "The published image".
+- **Make a new `package-lock.json` before you push** (the version changed): `npm install --package-lock-only --no-audit --no-fund`.
+- `.env`, the database and how the app runs are unchanged. The Dockerfile gains defaults (below), which don't change anything for Compose.
+
+### Added
+
+- **The Publish image workflow** (`.github/workflows/publish.yml`): every published release builds the image for 64-bit Intel/AMD and ARM and publishes it to `ghcr.io/abdiesel23/vhs-time`, tagged with the version (`1.17.0`), its minor line (`1.17`) and `latest`. It needs no secrets: it uses the repository's own token. A pre-release doesn't become `latest`. It can also be run by hand from the Actions tab, which builds `main` and tags it `main`, for testing.
+- **An Unraid template** (`unraid/vhs-time.xml`): Unraid's normal Add Container page with the published image. It has the required fields at the top (folders, sign-in, admin group or email lists, time zone) and everything else under "Show more settings", with the same defaults as `.env.example`. Secrets are hidden on screen. The optional folders (a separate backups folder, your movie library, an Intel/AMD GPU device) can be left empty. It also sets the same security and log-size limits as the Compose file. `docs/unraid.md` explains installing it, NVIDIA and Intel/AMD graphics cards, updating, and moving from the Compose stack.
+- **The Dockerfile sets the folder defaults** (`LIBRARY_DIR=/library`, and `NVIDIA_DRIVER_CAPABILITIES` for HDR tone mapping on NVIDIA), so the image runs the same without the Compose file.
+- `test/unraid-template.test.js`: every setting in the template is one the app reads, every folder is one it uses, secrets are hidden, and the app starts with the template's defaults, blanks included.
+
+---
+
 ## 1.16.0 (2026-12-10)
 
 Admins are emailed about every backup.
