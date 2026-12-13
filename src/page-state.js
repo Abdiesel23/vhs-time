@@ -2,7 +2,7 @@
 // What each member's page shows (GET /api/state), worked out fresh for every request, and last round's movie while
 // it can still be watched.
 const schedule = require('./schedule');
-const { CLUB_TZ, AUTO_CLEANUP, KEEP_ROUNDS } = require('./config');
+const { CLUB_TZ, AUTO_CLEANUP, KEEP_ROUNDS, ADMIN_GROUP, ADMIN_EMAILS } = require('./config');
 
 /** rounds and videos are what rounds.js and videos.js return; presence is who's online (userId -> sockets). */
 function createPageState({
@@ -33,7 +33,7 @@ function createPageState({
     voteDeadlineMs,
     watchNights,
   } = rounds;
-  const { getMovie, isFile, mediaPath, movieView } = videos;
+  const { diskFacts, getMovie, movieView } = videos;
 
   /** Last round's movie, while its file is still kept: anyone can still watch it (with its own room and chat). */
   const lastReviewAt = (movieId) =>
@@ -49,7 +49,7 @@ function createPageState({
     if (cur.status !== 'done' && db.prepare('SELECT COUNT(*) c FROM weeks WHERE id > ? AND id < ?').get(w.id, cur.id).c)
       return null; // only the round right before this one
     const m = getMovie(w.movie_id);
-    if (!m || !m.file || !isFile(mediaPath(m.file) || '')) return null;
+    if (!m || !m.file || !diskFacts(m).fileThere) return null;
     // with the default cleanup it leaves when the current round ends; until a movie is picked that date isn't known yet
     const endsWithRound = AUTO_CLEANUP && KEEP_ROUNDS <= 2;
     const until = endsWithRound && cur.status !== 'done' ? roundEndMs(cur) : null;
@@ -94,6 +94,8 @@ function createPageState({
       search: { enabled: movieInfo.enabled(), name: movieInfo.name(), browse: movieInfo.canBrowse() },
       week: null,
     };
+    // For the Members page: where admin status comes from (whether each rule is in use, never the group or addresses).
+    if (user.is_admin) out.adminRule = { group: !!ADMIN_GROUP, emails: ADMIN_EMAILS.length > 0 };
     const w = currentWeek();
     if (!w) return out;
 

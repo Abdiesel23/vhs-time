@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>VHS Time is a self-hosted movie club for friends: each round the club votes on a genre, the member whose turn it is picks a movie in it, and everyone watches it in the browser, alone or together on a watch night, then rates and reviews it. Members sign in with your own sign-in provider (Authentik, Authelia, Pocket ID, Google and others), so you need one set up first. This repository holds the app's code and its Docker template; the image is built from it for every release. For help, bugs and ideas, open an issue on GitHub.</Profile>
+  <Icon>https://raw.githubusercontent.com/Abdiesel23/vhs-time/main/public/icons/icon-512.png</Icon>
+  <WebPage>https://github.com/Abdiesel23/vhs-time</WebPage>
+  <Forum>https://github.com/Abdiesel23/vhs-time/issues</Forum>
+</CommunityApplications>

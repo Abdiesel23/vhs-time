@@ -9,7 +9,7 @@ Out of the box, VHS Time converts video on the CPU. That works everywhere, but a
 | **Intel** (Quick Sync) | `FFMPEG_HWACCEL=qsv` | `/dev/dri` passed into the container ([below](#intel-and-amd-pass-in-devdri)) |
 | **AMD** | `FFMPEG_HWACCEL=vaapi` | `/dev/dri` passed into the container ([below](#intel-and-amd-pass-in-devdri)) |
 
-Then recreate the container (`docker compose up -d`) and open **Settings > Status**. The Conversions tile says **GPU ok** with the kind of GPU, or why it isn't working. **If the GPU ever fails on a file, that file is converted on the CPU instead**, so a wrong setting slows things down but never stops the club.
+Then recreate the container (`docker compose up -d`) and open **Settings > Status**. The Conversions tile says **GPU ok** with the kind of GPU, or why it isn't working. **If the GPU ever fails on a file, that file is converted on the CPU instead**, so a wrong setting slows things down but never stops the club. The same goes for a conversion that freezes (say, a GPU driver hang): once it has neither moved forward nor written anything for 15 minutes, it's stopped and the next method is tried, so one stuck file can't hold up every movie after it. Slow conversions are never stopped.
 
 ---
 

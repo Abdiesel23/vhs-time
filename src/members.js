@@ -3,11 +3,21 @@
 // The provider owns accounts and passwords. Who is an admin comes from its group, or from ADMIN_EMAILS; with
 // ALLOWED_EMAILS set, only those addresses (and the admins) may join. The app keeps rotation order, votes, etc.
 
+// Characters that don't show, or that flip the direction of the text around them: kept out of names so nobody can look
+// identical to another member ("Bo" with a hidden character). Control and format characters, variation selectors, and
+// the blank "filler" letters some scripts have.
+const HIDDEN = /[\p{Cc}\p{Cf}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]/gu;
 const clean = (s) =>
   String(s == null ? '' : s)
-    .replace(/[\u0000-\u001f\u007f<>]/g, '')
+    .normalize('NFKC') // e.g. full-width letters become ordinary ones
+    .replace(HIDDEN, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ') // any kind of space, or several, becomes one ordinary space
     .trim()
-    .slice(0, 32);
+    .slice(0, 32)
+    .trim();
+// Text from outside on one line, for the log.
+const oneLine = (s) => String(s).replace(/[\p{Cc}\p{Cf}]+/gu, ' ');
 
 function groupsOf(claims) {
   const g = claims && claims.groups;
@@ -33,7 +43,7 @@ class NotAllowed extends Error {
 function createRefusalLog({ keep = 20, quietMs = 24 * 3600_000, log = console.warn, clock = Date.now } = {}) {
   const seen = new Map(); // address -> when it was last logged, oldest first
   return function refused(email, reason) {
-    const key = String(email || '(no email)')
+    const key = oneLine(email || '(no email)')
       .toLowerCase()
       .slice(0, 254);
     const last = seen.get(key);
@@ -63,6 +73,18 @@ function createMembers(
       if (!taken.get(cand, exceptId)) return cand;
     }
   }
+  // Saves with a free name. If someone else took that name in the same instant (two first sign-ins at once), the
+  // database refuses it, and this tries again with the next free one.
+  const isNameClash = (e) => /UNIQUE/i.test(String(e && e.message)) && /username/i.test(String(e && e.message));
+  function withFreeName(base, exceptId, save) {
+    for (let tries = 0; ; tries++) {
+      try {
+        return save(uniqueName(base, exceptId));
+      } catch (e) {
+        if (!isNameClash(e) || tries >= 4) throw e;
+      }
+    }
+  }
 
   /** Find or create the member for these claims. Admin status follows the identity provider group every time. */
   function signIn(claims) {
@@ -81,32 +103,28 @@ function createMembers(
       );
     }
 
+    // A member is only ever found by the provider's permanent id for them, never by name: a new id is a new member,
+    // even if an older account has the same name (that one keeps its name; the newcomer gets "name 2").
     let u = db.prepare('SELECT * FROM users WHERE oidc_sub = ?').get(sub);
     let created = false;
     if (!u) {
-      // An account made before Authentik was added: link it by username so votes and reviews carry over.
-      const old = db.prepare('SELECT * FROM users WHERE username = ? AND oidc_sub IS NULL').get(base);
-      if (old) {
-        db.prepare('UPDATE users SET oidc_sub = ? WHERE id = ?').run(sub, old.id);
-        u = { ...old, oidc_sub: sub };
-      }
-    }
-    if (!u) {
-      const info = db
-        .prepare(
-          "INSERT INTO users(username, password_hash, is_admin, turn_order, oidc_sub, email, contact_email, active, onboarded) VALUES (?, '!', ?, (SELECT COALESCE(MAX(turn_order),0)+1 FROM users), ?, ?, ?, 0, 0)",
-        )
-        .run(uniqueName(base), admin ? 1 : 0, sub, email, email); // not in the rotation until they answer the welcome questions
+      const info = withFreeName(base, 0, (name) =>
+        db
+          .prepare(
+            "INSERT INTO users(username, password_hash, is_admin, turn_order, oidc_sub, email, contact_email, active, onboarded) VALUES (?, '!', ?, (SELECT COALESCE(MAX(turn_order),0)+1 FROM users), ?, ?, ?, 0, 0)",
+          )
+          .run(name, admin ? 1 : 0, sub, email, email),
+      ); // not in the rotation until they answer the welcome questions
       created = true;
       u = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
     } else {
-      const name = u.username.toLowerCase() === base.toLowerCase() ? u.username : uniqueName(base, u.id);
-      db.prepare('UPDATE users SET is_admin = ?, email = ?, username = ? WHERE id = ?').run(
-        admin ? 1 : 0,
-        email,
-        name,
-        u.id,
-      );
+      const keep = u.username.toLowerCase() === base.toLowerCase();
+      const save = (name) =>
+        db
+          .prepare('UPDATE users SET is_admin = ?, email = ?, username = ? WHERE id = ?')
+          .run(admin ? 1 : 0, email, name, u.id);
+      if (keep) save(u.username);
+      else withFreeName(base, u.id, save);
       u = db.prepare('SELECT * FROM users WHERE id = ?').get(u.id);
     }
     return { user: u, created };
@@ -115,4 +133,15 @@ function createMembers(
   return { signIn, groupsOf };
 }
 
-module.exports = { createMembers, createRefusalLog, groupsOf, clean, NotAllowed };
+/**
+ * Members from before sign-in went through the provider, who have never signed in through it since. They can't sign in
+ * any more (a member is only matched by the provider's id), so the log lists them at start for an admin to remove.
+ */
+function unlinkedMembers(db) {
+  return db
+    .prepare("SELECT username FROM users WHERE oidc_sub IS NULL OR oidc_sub = '' ORDER BY turn_order")
+    .all()
+    .map((r) => r.username);
+}
+
+module.exports = { createMembers, createRefusalLog, groupsOf, clean, NotAllowed, unlinkedMembers };

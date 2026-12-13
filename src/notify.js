@@ -9,21 +9,48 @@ const DEFAULT_TIMING = { voteHours: 48, pickHours: 48, remindHoursBefore: 24 };
 // At most 254 characters, the longest an email address can be.
 const EMAIL_RE = /^(?=.{3,254}$)[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** SMTP settings from the environment, or null when they aren't set there. The password may come from a file (Docker secret). */
+/** Google shows app passwords in groups ("abcd efgh ijkl mnop"): those lose their spaces. Any other password is used
+ * exactly as given, spaces and all. */
+const cleanMailPassword = (p) => {
+  const s = String(p || '');
+  return /^\s*([a-z]{4}\s+){3}[a-z]{4}\s*$/i.test(s) ? s.replace(/\s+/g, '') : s;
+};
+
+/**
+ * SMTP settings from the environment, or null when they aren't set there. The password may come from a file (Docker
+ * secret). problems: settings that can't be understood. The app still starts, but email stays off until they're fixed
+ * (rather than guessing), and the log and the admin Settings page say what's wrong.
+ */
 function mailFromEnv(env = process.env) {
   if (!String(env.SMTP_HOST || '').trim()) return null;
+  const problems = [];
   let pass = env.SMTP_PASSWORD || '';
   if (!pass && env.SMTP_PASSWORD_FILE) {
     try {
-      pass = fs.readFileSync(env.SMTP_PASSWORD_FILE, 'utf8').trim();
-    } catch {
+      pass = fs.readFileSync(env.SMTP_PASSWORD_FILE, 'utf8').replace(/\r?\n$/, '');
+    } catch (e) {
       pass = '';
+      const why =
+        { ENOENT: 'the file is not there', EACCES: 'permission denied', EISDIR: "it's a folder, not a file" }[e.code] ||
+        e.message;
+      problems.push(`SMTP_PASSWORD_FILE (${env.SMTP_PASSWORD_FILE}) can't be read: ${why}.`);
     }
   }
-  const port = Number(env.SMTP_PORT) || 587;
-  const secure =
-    env.SMTP_SECURE === undefined || env.SMTP_SECURE === '' ? port === 465 : /^(1|true|yes)$/i.test(env.SMTP_SECURE);
+  const rawPort = String(env.SMTP_PORT ?? '').trim();
+  let port = 587;
+  if (rawPort) {
+    if (/^\d+$/.test(rawPort) && Number(rawPort) >= 1 && Number(rawPort) <= 65535) port = Number(rawPort);
+    else problems.push(`SMTP_PORT is "${rawPort}": it must be a number from 1 to 65535 (usually 587, or 465).`);
+  }
+  const rawSecure = String(env.SMTP_SECURE ?? '').trim();
+  let secure = port === 465;
+  if (rawSecure) {
+    if (/^(1|true|yes|on)$/i.test(rawSecure)) secure = true;
+    else if (/^(0|false|no|off)$/i.test(rawSecure)) secure = false;
+    else problems.push(`SMTP_SECURE is "${rawSecure}": use yes or no (or leave it out to decide from the port).`);
+  }
   return {
+    problems,
     config: {
       host: env.SMTP_HOST.trim(),
       port,
@@ -32,7 +59,7 @@ function mailFromEnv(env = process.env) {
       from: String(env.SMTP_FROM || '').trim(),
       fromName: String(env.SMTP_FROM_NAME || '').trim(),
     },
-    pass: pass.replace(/\s+/g, ''), // Google shows app passwords with spaces
+    pass: cleanMailPassword(pass),
   };
 }
 
@@ -50,7 +77,13 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
   let cached = null; // { sig, transport }
   const fromEnv = mailFromEnv(env);
   const usingEnv = !!fromEnv;
-  if (usingEnv && !fromEnv.pass)
+  const envProblems = usingEnv ? fromEnv.problems : [];
+  if (envProblems.length)
+    log.error &&
+      log.error(
+        `Email is off: ${envProblems.length === 1 ? 'an SMTP setting needs' : `${envProblems.length} SMTP settings need`} fixing in .env (or the Unraid template):\n  - ${envProblems.join('\n  - ')}`,
+      );
+  else if (usingEnv && !fromEnv.pass)
     log.warn && log.warn('SMTP_HOST is set but there is no SMTP_PASSWORD (or SMTP_PASSWORD_FILE), so email is off');
 
   const mailConfig = () =>
@@ -60,6 +93,7 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
   const timing = () => ({ ...DEFAULT_TIMING, ...(settings.get('timing', {}) || {}) });
 
   const emailReady = () => {
+    if (envProblems.length) return false; // a setting in .env can't be understood: don't guess
     const m = mailConfig();
     return Boolean(m.host && m.user && hasPassword());
   };
@@ -69,6 +103,14 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
     const pass = password();
     const sig = JSON.stringify([m.host, m.port, m.secure, m.user, pass]);
     if (cached && cached.sig === sig) return cached.t;
+    // the mail settings changed: let the old connection finish what it's sending, then close it
+    if (cached && typeof cached.t.close === 'function') {
+      try {
+        cached.t.close();
+      } catch {
+        /* already closed */
+      }
+    }
     let t;
     if (makeTransport) t = makeTransport(m, pass);
     else {
@@ -84,6 +126,10 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
         secure: Boolean(m.secure),
         requireTLS: !m.secure,
         auth: { user: m.user, pass },
+        // emails to the whole club share at most 2 connections and go out one after another,
+        // so mail servers like Gmail don't refuse them for opening too many at once
+        pool: true,
+        maxConnections: 2,
         connectionTimeout: 10_000,
         greetingTimeout: 10_000,
         socketTimeout: 20_000,
@@ -134,6 +180,8 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
   };
 
   async function sendRaw({ to, subject, text, html, icalEvent, attachments, replyTo, footer }) {
+    if (envProblems.length)
+      throw new Error(`Email is off until the SMTP settings in .env are fixed: ${envProblems.join(' ')}`);
     if (!emailReady()) throw new Error('Email is not set up yet. An admin can add the SMTP details in Settings.');
     const m = mailConfig();
     const address = m.from || m.user;
@@ -189,7 +237,17 @@ function createNotifier({ settings, makeTransport, log = console, env = process.
     return out;
   }
 
-  return { emailReady, mailConfig, hasPassword, usingEnv, timing, sendEmail, notifyUser, lastResult: () => last };
+  return {
+    emailReady,
+    mailConfig,
+    hasPassword,
+    usingEnv,
+    envProblems: () => [...envProblems],
+    timing,
+    sendEmail,
+    notifyUser,
+    lastResult: () => last,
+  };
 }
 
-module.exports = { mailFromEnv, createNotifier, DEFAULT_MAIL, DEFAULT_TIMING, EMAIL_RE };
+module.exports = { mailFromEnv, cleanMailPassword, createNotifier, DEFAULT_MAIL, DEFAULT_TIMING, EMAIL_RE };

@@ -4,7 +4,7 @@ const db = require('../db');
 const { HttpError } = require('../web');
 
 module.exports = function registerMembersRoutes(ctx) {
-  const { adminOnly, app, auth, getUser, ok, removeMember, unlockIfPicker } = ctx;
+  const { adminOnly, app, auth, currentWeek, getUser, ok, removeMember, unlockIfPicker } = ctx;
 
   app.patch('/api/members/:id', auth, adminOnly, (req, res) => {
     const u = getUser(req.params.id);
@@ -42,7 +42,14 @@ module.exports = function registerMembersRoutes(ctx) {
     if (j >= 0 && j < ids.length) {
       [ids[i], ids[j]] = [ids[j], ids[i]];
       const upd = db.prepare('UPDATE users SET turn_order = ? WHERE id = ?');
-      db.transaction(() => ids.forEach((id, idx) => upd.run(idx + 1, id)))();
+      const w = currentWeek();
+      db.transaction(() => {
+        ids.forEach((id, idx) => upd.run(idx + 1, id));
+        // Someone is picking right now: they keep their turn, and the new order starts with the next round. Their turn
+        // still ends as usual when they pick, skip, run out of time, go on a break, leave the rotation or are removed.
+        if (w && w.status === 'picking' && w.picker_id && !w.picker_locked)
+          db.prepare('UPDATE weeks SET picker_locked = 1 WHERE id = ?').run(w.id);
+      })();
     }
     ok(res);
   });

@@ -41,8 +41,8 @@ const fs = require('fs');
 const db = require('./src/db');
 const { createMovieInfo } = require('./src/movieinfo');
 const { createOidc } = require('./src/oidc');
-const { createMembers } = require('./src/members');
-const { createSettings } = require('./src/settings');
+const { createMembers, unlinkedMembers } = require('./src/members');
+const { createSettings, SettingsKeyError, lockedSecretsAdvice } = require('./src/settings');
 const { createNotifier } = require('./src/notify');
 const { createTranscoder } = require('./src/transcode');
 const { createDiscord } = require('./src/discord');
@@ -95,7 +95,27 @@ const memberStore = createMembers(db, {
   allowedEmails: ALLOWED_EMAILS,
   providerName: PROVIDER_NAME,
 });
-const settings = createSettings(db, { dataDir: DATA_DIR });
+{
+  // Members from before sign-in went through the provider who haven't signed in through it since can't sign in any more.
+  const unlinked = unlinkedMembers(db);
+  if (unlinked.length)
+    console.warn(
+      `${unlinked.length} member${unlinked.length === 1 ? ' has' : 's have'} never signed in through ${PROVIDER_NAME} and can't sign in any more: ${unlinked.join(', ')}. If they sign in, they'll join as new members. To tidy up, remove ${unlinked.length === 1 ? 'them' : 'these'} on the Members page.`,
+    );
+}
+let settings;
+try {
+  settings = createSettings(db, { dataDir: DATA_DIR });
+} catch (e) {
+  if (!(e instanceof SettingsKeyError)) throw e;
+  console.error(e.message);
+  process.exit(1);
+}
+{
+  const locked = settings.lockedSecrets();
+  if (locked.length)
+    console.warn(`Saved settings that can't be unlocked: ${locked.join(', ')}. ${lockedSecretsAdvice}`);
+}
 // Movie search and details: TMDB, or OMDb without a TMDB key. The keys can be in .env or in Settings > Movie info.
 const movieInfo = createMovieInfo({
   settings,
@@ -294,12 +314,22 @@ const stmtUserByToken = db.prepare(
 );
 const userFromToken = (token) => (token ? stmtUserByToken.get(sha(token), Date.now()) : undefined);
 
-const SESSION_COOKIE = 'vhs_session';
-// Sessions signed in before 1.2 used the cookie name "mc_session"; it's accepted until those sessions expire.
+// Over HTTPS the sign-in cookie is "__Host-vhs_session": browsers only accept a cookie with that prefix from this exact
+// site, never from another site on the same domain (a subdomain), so nobody can plant one. "vhs_session" (the name
+// before 1.18, and the name over plain http, where the prefix can't be used) is read when there's no __Host- one, so
+// members signed in before the change stay signed in until their session ends anyway.
+const SESSION_COOKIE = COOKIE_SECURE ? '__Host-vhs_session' : 'vhs_session';
+const OLD_SESSION_COOKIE = 'vhs_session';
 const sessionToken = (cookieHeader) => {
   const c = parseCookies(cookieHeader);
-  return c[SESSION_COOKIE] || c.mc_session;
+  return c[SESSION_COOKIE] || c[OLD_SESSION_COOKIE];
 };
+// Removing the cookie needs the same settings it was made with (a __Host- one is only removed with Secure and Path=/).
+const COOKIE_OPTS = { httpOnly: true, sameSite: 'lax', secure: COOKIE_SECURE, path: '/' };
+function clearSessionCookies(res) {
+  res.clearCookie(SESSION_COOKIE, COOKIE_OPTS);
+  if (OLD_SESSION_COOKIE !== SESSION_COOKIE) res.clearCookie(OLD_SESSION_COOKIE, { path: '/' });
+}
 
 function createSession(res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -308,13 +338,8 @@ function createSession(res, userId) {
     userId,
     Date.now() + SESSION_HOURS * 3600e3,
   );
-  res.cookie(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: COOKIE_SECURE,
-    maxAge: SESSION_HOURS * 3600e3,
-    path: '/',
-  });
+  if (OLD_SESSION_COOKIE !== SESSION_COOKIE) res.clearCookie(OLD_SESSION_COOKIE, { path: '/' }); // replaced by the new one
+  res.cookie(SESSION_COOKIE, token, { ...COOKIE_OPTS, maxAge: SESSION_HOURS * 3600e3 });
 }
 const purgeSessions = () => db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
 purgeSessions();
@@ -342,6 +367,16 @@ const io = new Server(server, {
   allowRequest: (req, cb) => cb(null, fromOurSite(req.headers.origin, req.headers.host)),
 });
 
+// Live connections (Socket.IO) may only go to this site. 'self' covers that in current browsers; the club's own wss://
+// (or ws://) address is named too, for older ones.
+const WS_ORIGIN = (() => {
+  try {
+    const u = new URL(PUBLIC_URL);
+    return `${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}`;
+  } catch {
+    return '';
+  }
+})();
 app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff',
@@ -355,7 +390,8 @@ app.use((req, res, next) => {
       // blob: lets the adaptive player (hls.js) hand the video to the browser; without it nothing plays
       // img-src: posters come through the app too, so nothing outside is loaded
       "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; " +
-      "style-src 'self' 'unsafe-inline'; script-src 'self' https://www.gstatic.com; connect-src 'self' ws: wss:", // gstatic: Google's Cast button
+      "style-src 'self' 'unsafe-inline'; script-src 'self' https://www.gstatic.com; " + // gstatic: Google's Cast button
+      `connect-src 'self'${WS_ORIGIN ? ' ' + WS_ORIGIN : ''}; form-action 'self'; base-uri 'self'; frame-ancestors 'none'`,
   });
   next();
 });
@@ -366,15 +402,24 @@ app.use((req, res, next) => {
   console.warn(`Blocked a ${req.method} ${req.path} sent from another site (${req.get('origin')})`);
   err(res, 403, 'This request came from another website, so it was blocked');
 });
-app.use((req, res, next) =>
-  (/^\/api\/movies\/\d+\/subs\/upload$/.test(req.path) ? jsonSubs : jsonSmall)(req, res, next),
-);
+// The one big upload (subtitles, admins only) is only read once the sender is known to be a signed-in admin, so nobody
+// else can make the server read 8 MB. (The route checks again, as every route does.)
+app.use((req, res, next) => {
+  if (!/^\/api\/movies\/\d+\/subs\/upload$/.test(req.path)) return jsonSmall(req, res, next);
+  const u = userFromToken(sessionToken(req.headers.cookie));
+  if (!u) return err(res, 401, 'Not signed in');
+  if (!u.is_admin) return err(res, 403, 'Admins only');
+  jsonSubs(req, res, next);
+});
 
 // ───────────────────────── Live updates ─────────────────────────
 // Who is online, group-watch clocks, and telling every open page that something changed.
 const presence = new Map(); // userId -> Set(socketId)
 const parties = new Map(); // weekId -> { playing, position, ts }
-const broadcastState = () => io.emit('state:changed');
+const broadcastState = () => {
+  videos.forgetDiskFacts(); // something changed: pages get fresh answers from the disk
+  io.emit('state:changed');
+};
 const broadcastPresence = () => io.emit('presence', [...presence.keys()]);
 let lastPush = 0;
 let pushTimer = null;
@@ -496,8 +541,9 @@ const fetcher = createFetcher({
   getMovie,
   attach: (movieId, rel) => attachFile(getMovie(movieId), rel, { fetched: true }),
   onChange: pushStateSoon,
+  // Admins only (email and phone), never the club's Discord channel: these can hold server addresses, folder paths and
+  // the names of download tools, and tell admins what to do.
   notifyAdmins: (subject, text) => {
-    discord.post('picked', { title: subject, text, url: PUBLIC_URL });
     if (notifyOn('radarr', 'push'))
       pushTo(pushAdmins(), { title: subject, body: String(text).split('\n')[0].slice(0, 200), url: '/' });
     if (!notifier.emailReady() || !notifyOn('radarr', 'email')) return;
@@ -537,7 +583,7 @@ async function checkRadarrHealth() {
       console.warn(`Radarr problem: ${p.text}`);
     }
     const text = `VHS Time found a problem that will stop movies from being downloaded:\n\n${fresh.map((p) => `• ${p.text}`).join('\n')}\n\nDetails are in Settings > Radarr. Until it's fixed you can still attach files by hand.`;
-    discord.post('picked', { title: 'Radarr needs attention', text, url: PUBLIC_URL });
+    // to admins only, never the club's Discord channel (see notifyAdmins above)
     if (notifyOn('radarr', 'push'))
       pushTo(pushAdmins(), {
         title: 'Radarr needs attention',
@@ -690,7 +736,7 @@ function checkTools() {
 // ───────────────────────── Cast links ─────────────────────────
 // The live cast links (for the status card), and clearing out expired ones. The routes are in src/routes/cast.js.
 
-// Where each live link has been played from, as tags (see addressTag in web.js), in memory only.
+// Where each live link has been played from, as tags (see networkTag in web.js), in memory only.
 const castPlaces = new Map();
 // Older versions saved the addresses themselves: wipe them.
 db.prepare("UPDATE cast_passes SET ips = '[]' WHERE ips != '[]'").run();
@@ -839,7 +885,7 @@ const ctx = {
   reconcile,
   saveSubs,
   secondNightWindow,
-  SESSION_COOKIE,
+  clearSessionCookies,
   sessionToken,
   settings,
   sideSubs,

@@ -1,4 +1,4 @@
-// The Unraid template (unraid/vhs-time.xml): every setting in it is one the app reads, every folder is one it uses, and
+// The Unraid template (templates/vhs-time.xml) and Community Apps profile (ca_profile.xml): every setting in it is one the app reads, every folder is one it uses, and
 // the app starts with the template's defaults, including the blank ones (Unraid passes those as empty values).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,7 +6,7 @@ const fs = require('fs'),
   path = require('path');
 const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
-const xml = fs.readFileSync(path.join(ROOT, 'unraid', 'vhs-time.xml'), 'utf8');
+const xml = fs.readFileSync(path.join(ROOT, 'templates', 'vhs-time.xml'), 'utf8');
 const unescape = (s) =>
   s
     .replace(/&quot;/g, '"')
@@ -82,10 +82,38 @@ test("the app starts with the template's defaults, blanks included", () => {
     process.execPath,
     [
       '-e',
-      `const c = require(${JSON.stringify(path.join(ROOT, 'src', 'config.js'))}); console.log(JSON.stringify({ k: c.KEEP_ROUNDS, b: c.BACKUP_MAX_COUNT, m: c.BACKUP_EMAIL_ADMINS }))`,
+      `const c = require(${JSON.stringify(path.join(ROOT, 'src', 'config.js'))}); console.log(JSON.stringify({ k: c.KEEP_ROUNDS, b: c.BACKUP_MAX_COUNT, mb: c.BACKUP_MAX_TOTAL_MB, m: c.BACKUP_EMAIL_ADMINS }))`,
     ],
     { env, encoding: 'utf8' },
   );
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { k: 2, b: null, m: true });
+  // the backup limits are on out of the box: 20 backups, 500 MB (emptying a field turns that limit off)
+  assert.deepEqual(JSON.parse(r.stdout), { k: 2, b: 20, mb: 500, m: true });
+});
+
+test('Community Apps can read it: the profile, and where the template says it lives', () => {
+  assert.match(
+    xml,
+    /<TemplateURL>https:\/\/raw\.githubusercontent\.com\/Abdiesel23\/vhs-time\/main\/templates\/vhs-time\.xml<\/TemplateURL>/,
+  );
+  const profile = fs.readFileSync(path.join(ROOT, 'ca_profile.xml'), 'utf8');
+  assert.match(profile, /^<\?xml [^>]*\?>\s*<CommunityApplications>[\s\S]*<\/CommunityApplications>\s*$/);
+  assert.match(profile, /<Profile>[^<]{40,}<\/Profile>/, 'a real description (Community Apps refuses an empty one)');
+  assert.match(
+    profile,
+    /<Icon>https:\/\/raw\.githubusercontent\.com\/Abdiesel23\/vhs-time\/main\/public\/icons\/icon-512\.png<\/Icon>/,
+  );
+  assert.ok(fs.existsSync(path.join(ROOT, 'LICENSE')), 'Community Apps needs an open-source licence');
+  // one template only: a second copy would be listed as a second app
+  const xmls = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (['node_modules', '.git'].includes(e.name)) continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.xml')) xmls.push(path.relative(ROOT, p));
+    }
+  };
+  walk(ROOT);
+  assert.deepEqual(xmls.sort(), ['ca_profile.xml', path.join('templates', 'vhs-time.xml')]);
 });

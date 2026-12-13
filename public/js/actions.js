@@ -14,7 +14,7 @@ import {
 import { loadState } from './boot.js';
 import { cast, castEnded, castRouteOk, castSubStyle, drawCast, startCast } from './cast.js';
 import { $, $$, api, ask, esc, modal, plural, post, sessionStore, toast } from './helpers.js';
-import { fillFileSelect, readyNote, reviewsHTML, runSearch, snForm } from './home.js';
+import { editMyReview, fillFileSelect, readyNote, reviewsHTML, runSearch, snForm } from './home.js';
 import { updateInstallUI } from './install.js';
 import { renderLibrary } from './library.js';
 import { fmtDay, prefsFieldsHTML, savePrefs } from './my-settings.js';
@@ -24,9 +24,13 @@ import { refresh } from './realtime.js';
 import { manageSubs } from './subtitles.js';
 import { findReviewItem, reviewFormHTML } from './reviews.js';
 
+let moving = false; // a member move is on its way to the server (see move)
+
 export const actions = {
   async logout() {
     await post('/api/logout');
+    // the provider's own sign-out page, when the admin set one (OIDC_SIGNOUT_URL): signs out of the provider too
+    if (state.cfg.signOutUrl) return location.assign(state.cfg.signOutUrl);
     sessionStore.set('vhs-signed-out', '1');
     location.reload();
   },
@@ -46,7 +50,7 @@ export const actions = {
     if (
       await ask({
         title: 'Vote again?',
-        body: 'This throws out the current genre and votes.',
+        body: 'This throws out the current genre and votes. Members are told "Genre reset, vote again".',
         ok: 'Vote again',
         danger: true,
       })
@@ -198,9 +202,14 @@ export const actions = {
     try {
       const v = await post('/api/admin/movieinfo/test', movieInfoForm(new FormData($('#adminSettingsForm'))));
       const h = v.health || {};
+      const refused = v.refused || {};
       const parts = ['tmdb', 'omdb', 'radarr']
-        .filter((k) => h[k])
-        .map((k) => `${MI_NAMES[k]} ${h[k].ok ? 'works' : 'failed'}`);
+        .filter((k) => h[k] || refused[k])
+        .map((k) =>
+          refused[k]
+            ? `${MI_NAMES[k]}: the key you typed was refused, so it wasn't saved${refused[k].keptPrevious ? ` (your previous key is still in use${h[k] ? ` and ${h[k].ok ? 'works' : 'failed too'}` : ''})` : ''}`
+            : `${MI_NAMES[k]} ${h[k].ok ? 'works' : 'failed'}`,
+        );
       info.textContent = parts.length
         ? `${parts.join(' · ')}.`
         : 'Nothing to test yet. Paste a key above, or switch on Radarr.';
@@ -442,6 +451,13 @@ export const actions = {
     await refresh();
   },
 
+  // "Your rating" on the round and watch pages: open the saved review for editing, or close it unchanged
+  rvEdit() {
+    editMyReview(true);
+  },
+  rvEditCancel() {
+    editMyReview(false);
+  },
   star(el) {
     state.draft.rating = Number(el.dataset.v);
     $$('.starpick button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) <= state.draft.rating));
@@ -523,11 +539,15 @@ export const actions = {
   libFile(el) {
     const cur = el.dataset.file;
     const opts = state.lib.files.videos.filter((f) => !f.inLibrary || f.file === cur);
+    const w = state.S && state.S.week;
+    const live = w && w.status === 'watching' && w.movie && String(w.movie.id) === String(el.dataset.id);
     modal(
       `<h3>${esc(el.dataset.title)}</h3>
+        ${live ? '<p class="error small">The club is watching this movie right now. Changing its file stops playback for everyone until the new one is ready.</p>' : ''}
         <div class="field"><label for="mfile">Video file</label>
           <select id="mfile" name="file" required><option value="">Choose a file...</option>${opts.map((f) => `<option value="${esc(f.file)}" ${f.file === cur ? 'selected' : ''}>${esc(f.file)}</option>`).join('')}</select></div>`,
       async (f) => {
+        if (f.file === cur) return; // unchanged: nothing to save (and nothing to prepare again)
         await api('/api/movies/' + el.dataset.id, { method: 'PUT', body: { file: f.file } });
         toast('Saved', 'ok');
         await renderLibrary();
@@ -661,8 +681,14 @@ export const actions = {
     await refresh();
   },
   async move(el) {
-    await post(`/api/members/${el.dataset.id}/move`, { dir: el.dataset.dir });
-    await refresh();
+    if (moving) return; // a quick double tap moves once, not twice
+    moving = true;
+    try {
+      await post(`/api/members/${el.dataset.id}/move`, { dir: el.dataset.dir });
+      await refresh();
+    } finally {
+      moving = false;
+    }
   },
   async secondNightSet(el) {
     await api('/api/week/second-night', { method: 'PUT', body: { at: el.dataset.at } });

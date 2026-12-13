@@ -3,7 +3,7 @@
 const db = require('../db');
 const fs = require('fs');
 const path = require('path');
-const { osHash } = require('../subtitles');
+const { hasTimings, osHash } = require('../subtitles');
 const { HttpError, ah, rateLimit } = require('../web');
 
 module.exports = function registerSubtitlesRoutes(ctx) {
@@ -92,8 +92,7 @@ module.exports = function registerSubtitlesRoutes(ctx) {
       } catch (e) {
         throw new HttpError(e.status === 400 ? 400 : 502, e.message);
       }
-      const text = d.buf.toString('latin1');
-      if (!text.includes('-->')) throw new HttpError(502, "That download wasn't a subtitle file");
+      if (!hasTimings(d.buf)) throw new HttpError(502, "That download wasn't a subtitle file");
       const saved = saveSubs(m, d.buf, {
         ext: '.srt',
         lang,
@@ -113,8 +112,7 @@ module.exports = function registerSubtitlesRoutes(ctx) {
     const buf = Buffer.from(String(b.data || ''), 'base64');
     if (!buf.length) throw new HttpError(400, 'That file is empty');
     if (buf.length > 5 * 1024 * 1024) throw new HttpError(400, 'That file is too big for a subtitle file');
-    if (!buf.toString('latin1').includes('-->'))
-      throw new HttpError(400, "That doesn't look like a subtitle file (no timings found)");
+    if (!hasTimings(buf)) throw new HttpError(400, "That doesn't look like a subtitle file (no timings found)");
     const lang = SUB_LANG.test(String(b.lang || '')) ? String(b.lang) : 'en';
     const saved = saveSubs(m, buf, { ext, lang, note: `Uploaded: ${path.basename(name).slice(0, 200)}` });
     console.log(`${req.user.username} uploaded subtitles for ${m.title} (${path.basename(saved)})`);
@@ -151,9 +149,11 @@ module.exports = function registerSubtitlesRoutes(ctx) {
     adminOnly,
     rateLimit(20, 3600e3),
     ah(async (req, res) => {
-      if (req.body && typeof req.body === 'object') subtitles.save(req.body);
+      // What was typed is kept when it works, so Test works before Save. If OpenSubtitles turns it down, the key and
+      // login that were saved before are put back, so a typo doesn't break automatic subtitles.
+      const typed = req.body && typeof req.body === 'object';
       try {
-        res.json(await subtitles.test());
+        res.json(typed ? await subtitles.tryTyped(req.body, () => subtitles.test()) : await subtitles.test());
       } catch (e) {
         throw new HttpError(400, e.message);
       }

@@ -27,7 +27,7 @@ export async function renderAdminSettings() {
       <form id="adminSettingsForm" autocomplete="off">
         ${movieInfoCardHTML(s.movieInfo)}
         <div class="card">
-          <div class="row between"><h3 class="m-0">Email (SMTP)</h3>${status(s.emailReady, 'Ready', 'Not set up')}</div>
+          <div class="row between"><h3 class="m-0">Email (SMTP)</h3>${status(s.emailReady, 'Ready', m.problems && m.problems.length ? 'Not working' : 'Not set up')}</div>
 ${
   m.fromEnv
     ? envMailHTML(m)
@@ -51,7 +51,7 @@ ${
 
         ${videoCardHTML(s.video || { maxMbps: 6, maxHeight: 1080 })}
 
-        ${notifyCardHTML(s.notifyEvents)}
+        ${notifyCardHTML(s.notifyEvents, s.pushOn !== false)}
         ${discordCardHTML(s.discord || {})}
         ${radarrCardHTML(s.radarr || {})}
         ${subsCardHTML(s.subtitles)}
@@ -172,6 +172,7 @@ function statusHTML(st) {
     : '<b>Idle</b>';
   return `
       <div class="row between"><h3 class="m-0">Status</h3><button type="button" class="sm" data-act="refreshStatus">Refresh</button></div>
+      ${st.lockedSecrets && st.lockedSecrets.length ? `<p class="small error mt-2"><b>Saved settings that can't be unlocked:</b> ${esc(st.lockedSecrets.join(', '))}. ${esc(st.lockedSecretsAdvice || '')}</p>` : ''}
       <div class="status-grid mt-3">
         ${diskTile('Media folder', st.disk.media)}
         ${diskTile('App data and converted copies', st.disk.data)}
@@ -179,7 +180,8 @@ function statusHTML(st) {
           <p class="small">${c.ffmpeg ? (c.ffmpeg.ok ? badge(true, 'ffmpeg ok') : badge(false, 'no ffmpeg')) : ''} ${c.gpu ? (c.gpu.off ? '<span class="badge">CPU</span>' : badge(c.gpu.ok, c.gpu.ok ? `GPU ok${{ nvenc: ' (NVIDIA)', qsv: ' (Intel)', vaapi: ' (VAAPI)' }[c.hwaccel] || ''}` : 'GPU failed')) : ''}</p>
           ${c.gpu && !c.gpu.ok && !c.gpu.off ? `<p class="small error">${esc(c.gpu.message)}</p>` : c.gpu && c.gpu.ok && /VAAPI|Quick Sync/.test(c.gpu.message) ? `<p class="small muted">${esc(c.gpu.message)}</p>` : ''}
           ${c.failed.length ? `<p class="small error">Could not prepare: ${esc(c.failed.map((f) => f.title).join(', '))}</p>` : ''}</div>
-        <div class="tile"><h4>Email</h4>${e.ready ? badge(true, 'Set up') : badge(false, 'Not set up')}
+        <div class="tile"><h4>Email</h4>${e.ready ? badge(true, 'Set up') : e.problems && e.problems.length ? badge(false, 'Not working') : badge(false, 'Not set up')}
+          ${e.problems && e.problems.length ? `<p class="small error">SMTP settings in .env need fixing: ${esc(e.problems.join(' '))}</p>` : ''}
           ${e.last ? `<p class="small ${e.last.ok ? 'muted' : 'error'}">Last ${e.last.ok ? 'sent' : 'failed'} ${ago(e.last.at)}${e.last.ok ? '' : `: ${esc(e.last.error)}`}</p>` : '<p class="small muted">Nothing sent since the app started.</p>'}</div>
         <div class="tile"><h4>Discord</h4>${st.discord.ready ? badge(true, 'Posting') : '<span class="badge">Off</span>'}
           ${st.discord.last ? `<p class="small ${st.discord.last.ok ? 'muted' : 'error'}">Last post ${st.discord.last.ok ? 'worked' : 'failed'} ${ago(st.discord.last.at)}${st.discord.last.ok ? '' : `: ${esc(st.discord.last.error)}`}</p>` : ''}</div>
@@ -210,7 +212,8 @@ function statusHTML(st) {
             : ''
         }
         <div class="tile"><h4>Cleanup</h4>${cl.enabled ? `<b>On</b> <span class="muted small">keeps the last ${cl.keepRounds} rounds</span>` : '<b>Off</b>'}
-          ${cl.last ? `<p class="small muted">Checked ${ago(cl.last.at)}${cl.last.removed.length ? `, removed ${esc(cl.last.removed.join(', '))}` : ', nothing to remove'}</p>` : ''}</div>
+          ${cl.last ? `<p class="small muted">Checked ${ago(cl.last.at)}${cl.last.removed.length ? `, removed ${esc(cl.last.removed.join(', '))}` : ', nothing to remove'}</p>` : ''}
+          ${cl.last && cl.last.sharedMedia ? "<p class=\"small error\">The media folder looks shared with your main library (more than 20 videos the club isn't using), so movies attached by hand aren't deleted, only the app's own copies. Give the club its own media folder.</p>" : ''}</div>
         ${st.visitor ? `<div class="tile"><h4>Visitor addresses</h4>${visitorTileHTML(st.visitor)}</div>` : ''}
         <div class="tile"><h4>App</h4><b>Up ${st.uptimeSec < 3600 ? Math.round(st.uptimeSec / 60) + ' min' : st.uptimeSec < 86400 ? Math.round(st.uptimeSec / 3600) + ' h' : Math.round(st.uptimeSec / 86400) + ' days'}</b> <span class="muted small">v${esc(st.version)}</span>
           <p class="small">${!st.movieSearch ? badge(false, 'No movie search') : st.movieInfo && st.movieInfo.fallback ? badge(false, `Movie search: ${esc(MI_NAMES[st.movieInfo.fallback.to])} standing in`) : st.movieInfo && st.movieInfo.health && !st.movieInfo.health.ok ? badge(false, `Movie search: ${esc(st.movieInfo.name)} not working`) : badge(true, `Movie search: ${esc((st.movieInfo && st.movieInfo.name) || 'TMDB')}`)}</p>
@@ -218,17 +221,36 @@ function statusHTML(st) {
           <p class="small muted">Watch nights: alternate Thu/Fri at ${((st.watchNight.hour + 11) % 12) + 1} ${st.watchNight.hour < 12 ? 'AM' : 'PM'}, ${esc(st.watchNight.timezone)}</p></div>
       </div>`;
 }
-/** Settings > Status: can the app tell members apart (their real addresses), or does everyone look like the proxy? */
+/**
+ * Settings > Status: can the app tell members apart (their real addresses), or does everyone look like the proxy or
+ * Cloudflare? When not, it says what that breaks (TV links above all) and the exact settings to change.
+ */
 function visitorTileHTML(v) {
   const badge = (ok, t) => `<span class="badge ${ok ? 'good' : 'late'}">${t}</span>`;
   const code = (t) => `<code>${esc(t)}</code>`;
+  const ignored = v.ignoredHeader
+    ? `<p class="small">${code('REAL_IP_HEADER=x-forwarded-for')} is ignored (visitors can fake that header's first address): leave it empty and use the settings below.</p>`
+    : '';
+  const after = `<p class="small muted">On Unraid's template these are <b>Behind a reverse proxy</b> and <b>Real visitor address header</b> (under Show more settings). Restart the app, then check here again from a phone on mobile data. More in docs/reverse-proxy.md.</p>`;
   if (v.cloudflareAddr) {
-    return `${badge(false, 'Check setup')}<p class="small">The app sees you at <b>one of Cloudflare's addresses</b>, so every member looks the same. ${!v.trustProxy ? `Set ${code('TRUST_PROXY=true')} and ` : ''}set ${code('REAL_IP_HEADER')} in ${code('.env')}: ${code('x-real-ip')} behind Nginx Proxy Manager, or ${code('cf-connecting-ip')} if Cloudflare connects to the app directly. See docs/reverse-proxy.md.</p>`;
+    return `${badge(false, 'Needs fixing')}<p class="small">The app sees you at <b>one of Cloudflare's addresses</b> instead of your own, so it can't tell members apart.</p>
+      <p class="small"><b>What that breaks:</b> a TV link only works from two places, and Cloudflare reaches the app from many addresses, so a TV can look like it's in several places: its link may switch itself off partway through a movie, and the member has to cast again. Sign-in limits are also shared by everyone.</p>${ignored}
+      <p class="small"><b>To fix it,</b> in ${code('.env')}:</p>
+      <ul class="small">
+        <li>Behind <b>Nginx Proxy Manager</b>: ${code('TRUST_PROXY=true')} and ${code('REAL_IP_HEADER=x-real-ip')}, with NPM set up for Cloudflare as in the guide.</li>
+        <li>Behind <b>another proxy</b> (Caddy, Traefik, nginx): ${code('TRUST_PROXY=2')}, counting Cloudflare and your proxy.</li>
+      </ul>${after}`;
   }
   if (v.private) {
-    return `${badge(false, 'Check setup')}<p class="small">The app sees you at <b>a private network address</b>. If you're on your home network, that's expected: check again from a phone on mobile data. If it's still private there, the app sees every member as the same address. ${v.trustProxy ? `Set ${code('REAL_IP_HEADER')} (see docs/reverse-proxy.md), or add your other proxy hops to ${code('TRUST_PROXY')} (e.g. ${code('2')}).` : `Set ${code('TRUST_PROXY=true')} in ${code('.env')}.`}</p>`;
+    return `${badge(false, 'Check setup')}<p class="small">The app sees you at <b>a private network address</b>. On your home network that's expected: check again from a phone on mobile data.</p>
+      <p class="small">If it's still private there, the app sees every member as your proxy. <b>What that breaks:</b> TV links can't tell one place from another, so a link passed on to someone else keeps working, and sign-in limits are shared by everyone.</p>${ignored}
+      <p class="small"><b>To fix it,</b> in ${code('.env')}: ${
+        v.trustProxy
+          ? `${code('REAL_IP_HEADER=x-real-ip')} behind Nginx Proxy Manager, or count every proxy in front of the app in ${code('TRUST_PROXY')} (${code('2')} for two, ${code('3')} for three).`
+          : `${code('TRUST_PROXY=true')} (and ${code('REAL_IP_HEADER=x-real-ip')} behind Nginx Proxy Manager).`
+      }</p>${after}`;
   }
-  return `${badge(true, 'Working')}<p class="small muted">The app sees you at a public address${v.viaCloudflare ? ', through Cloudflare' : ''}${v.realIpHeader ? ` (from ${code(v.realIpHeader)})` : ''}. Each member is told apart correctly.</p>`;
+  return `${badge(true, 'Working')}<p class="small muted">The app sees you at a public address${v.viaCloudflare ? ', through Cloudflare' : ''}${v.realIpHeader ? ` (from ${code(v.realIpHeader)})` : ''}. Each member is told apart correctly.</p>${ignored}`;
 }
 export async function loadStatus() {
   try {
@@ -241,7 +263,14 @@ export async function loadStatus() {
 }
 // ── settings cards: email, video quality, Discord ──
 function envMailHTML(m) {
-  return `
+  const problems = m.problems || [];
+  return `${
+    problems.length
+      ? `
+          <p class="error small"><b>Email is off: SMTP isn't working.</b> ${problems.length === 1 ? 'This setting needs' : 'These settings need'} fixing in <code>.env</code> (or the Unraid template), then recreate the container:</p>
+          <ul class="error small">${problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`
+      : ''
+  }
           <p class="muted small">These settings come from the server's <code>.env</code> file, so they can't be changed here. To change them, edit <code>SMTP_HOST</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> and the rest in <code>.env</code>, then recreate the container.</p>
           <div class="grid2">
             <div class="field"><label>SMTP server</label><input value="${esc(m.host)}:${esc(m.port)} (${m.secure ? 'SSL/TLS' : 'STARTTLS'})" disabled></div>
@@ -367,7 +396,7 @@ function radarrCardHTML(r) {
 }
 /** Admin Settings > Notifications: which events send an email and which send a phone/browser notification. */
 // ── notification switches card ──
-function notifyCardHTML(n) {
+function notifyCardHTML(n, pushOn = true) {
   if (!n) return '';
   const rows = Object.entries(n.events)
     .map(
@@ -380,6 +409,7 @@ function notifyCardHTML(n) {
     .join('');
   return `<div class="card">
         <h3 class="mt-0">Notifications</h3>
+        ${pushOn ? '' : '<p class="error small mt-0"><b>Phone notifications are off:</b> the server can\'t read its notification key (<code>.vapid.json</code> in the data folder). The container log says why. Email still works.</p>'}
         <p class="muted small mt-0">Choose which events send an email and which send a phone or browser notification. Changes apply from the next event. Members' own choices still count: email only goes to members with reminders on, and notifications only to devices that turned them on. <b>Email members</b>, <b>Notify members</b> and test messages always send. When the pick reminder goes out is set under <b>Time limits</b>.</p>
         <table class="ne-table">
           <thead><tr><th scope="col">Event</th><th scope="col">Email</th><th scope="col">Push</th></tr></thead>

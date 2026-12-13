@@ -1,7 +1,7 @@
 // The home page: genre voting, picking a movie, getting it ready, and the round once it's out.
 import { state } from './state.js';
 import { MI_NAMES, ago, radarrProblemsHTML } from './admin-settings.js';
-import { $, api, esc, fmtDate, genreIcon, plural, posterHTML, starsHTML, toast, view } from './helpers.js';
+import { $, api, esc, fmtDate, genreIcon, plural, posterHTML, starsHTML, thumbHTML, toast, view } from './helpers.js';
 import { breakBannerHTML, isoDay } from './my-settings.js';
 import { reviewsCache } from './state.js';
 import { availabilityText } from './watch.js';
@@ -15,19 +15,19 @@ const stepsHTML = (status) => {
   const idx = status === 'awaiting' ? 2 : order.findIndex((o) => o[0] === status);
   return `<div class="steps">${order.map(([, label], i) => `<span class="${i === idx ? 'on' : i < idx ? 'past' : ''}"${i === idx ? ' aria-current="step"' : ''}><i>${i < idx ? '✓' : i + 1}</i>${label}</span>`).join('')}</div>`;
 };
-// Once a movie is picked, the round runs for two weeks (by default) and the next one starts by itself.
+// Once the movie is ready to watch, the round runs for two weeks (by default) and the next one starts by itself.
 function dueBadge(w) {
   if (!w || !w.dueAt) return '';
   const ms = Date.parse(w.dueAt) - Date.now();
   const d = new Date(w.dueAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const tip = `Each round lasts ${state.cfg.intervalDays} days from the pick. Then the next genre vote opens automatically.`;
+  const tip = `Each round lasts ${state.cfg.intervalDays} days from when the movie is ready to watch. Then the next genre vote opens automatically.`;
   if (ms <= 0) return `<span class="badge late" title="${esc(tip)}">Round time is up</span>`;
   const days = Math.ceil(ms / 864e5);
   return `<span class="badge" title="${esc(tip)}">Watch by ${d} · ${days > 1 ? plural(days, 'day') + ' left' : 'last day'}</span>`;
 }
 // Once a movie is picked, the round's heading becomes a rental tag: who picked the movie and when to watch it by.
 function rentalTagHTML(w) {
-  const tip = `Each round lasts ${state.cfg.intervalDays} days from the pick. Then the next genre vote opens automatically.`;
+  const tip = `Each round lasts ${state.cfg.intervalDays} days from when the movie is ready to watch. Then the next genre vote opens automatically.`;
   let by = '';
   if (w.dueAt) {
     const ms = Date.parse(w.dueAt) - Date.now();
@@ -38,7 +38,7 @@ function rentalTagHTML(w) {
         : ms <= 864e5
           ? `<b>${d}</b> <span class="last">· last day</span>`
           : `<b>${d}</b>`;
-  }
+  } else if (w.status === 'awaiting') by = `<b>${esc(state.cfg.intervalDays)} days once it's ready</b>`; // the clock starts then
   return `<div class="rental" title="${esc(tip)}"><h2>Rental</h2><div class="rental-info">${
     w.picker ? `<span><small>Picked by</small> <b>${esc(w.picker.username)}</b></span>` : ''
   }${by ? `<span><small>Watch by</small> ${by}</span>` : ''}</div></div>`;
@@ -52,7 +52,7 @@ function previousCalloutHTML() {
   const p = state.S.previous;
   if (!p || !p.movie || p.movie.prep.status !== 'ready') return '';
   return `<div class="card prev-callout">
-      ${p.movie.posterUrl ? `<img class="thumb" src="${esc(p.movie.posterUrl)}" alt="" loading="lazy">` : ''}
+      ${thumbHTML(p.movie)}
       <div class="grow"><div class="muted small">Missed last round's movie?</div><b>${esc(p.movie.title)}</b> <span class="muted">${p.movie.year || ''}</span>
         <div class="muted small">${esc(availabilityText(p) || 'Still up to watch')}</div></div>
       <a class="btn sm" href="#/watch/${p.weekId}">Watch</a>
@@ -91,7 +91,9 @@ export function renderHome() {
 }
 function captureFocus() {
   const a = document.activeElement;
-  return a && (a.id === 'rvBody' || a.id === 'pickQ') ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
+  return a && ['rvBody', 'pickQ', 'rvEdit'].includes(a.id)
+    ? { id: a.id, s: a.selectionStart, e: a.selectionEnd }
+    : null;
 }
 function restoreFocus(k) {
   if (!k) return;
@@ -498,25 +500,63 @@ function watchingHTML(w) {
  * follows you from one page to the other.
  */
 export function reviewCardsHTML(movieId, myReview) {
-  if (state.draft.movieId !== movieId)
+  if (state.draft.movieId !== movieId) {
     state.draft = { movieId, rating: (myReview && myReview.rating) || 0, body: (myReview && myReview.body) || '' };
+    state.reviewEditing = null;
+  }
+  shownReview = { movieId, myReview: myReview || null };
+  return `<div class="card" id="myReviewCard">${myReviewHTML(movieId, myReview)}</div>
+      <div class="card"><h3>What everyone thought</h3><div id="reviews" class="muted">Loading...</div></div>`;
+}
+// "Your rating". Once you've saved a review it shows as you wrote it, with an Edit button; the form is only open while
+// writing your first review, or after Edit (state.reviewEditing: the movie whose saved review is being edited).
+let shownReview = { movieId: null, myReview: null }; // what the card shows, so it can be redrawn by itself
+function myReviewHTML(movieId, myReview) {
+  if (myReview && state.reviewEditing !== movieId)
+    return `<h3>Your rating</h3>
+        <div class="my-review">${starsHTML(myReview.rating)} <span class="muted small">${myReview.rating} out of 5</span></div>
+        ${myReview.body ? `<p class="my-review-body">${esc(myReview.body)}</p>` : '<p class="muted small">No written review.</p>'}
+        <button type="button" class="sm" id="rvEdit" data-act="rvEdit">Edit</button>`;
   const stars = [1, 2, 3, 4, 5]
     .map(
       (n) =>
         `<button type="button" class="${state.draft.rating >= n ? 'on' : ''}" data-act="star" data-v="${n}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`,
     )
     .join('');
-  return `<div class="card">
-        <h3>Your rating</h3>
+  return `<h3>Your rating</h3>
         <form id="reviewForm">
           <div class="starpick" role="group" aria-label="Rating">${stars}</div>
           <div class="field mt-2"><label for="rvBody">Review (optional)</label>
             <textarea id="rvBody" maxlength="2000" placeholder="What did you think?">${esc(state.draft.body)}</textarea></div>
-          <button class="primary" id="rvSave">${myReview ? 'Update review' : 'Save review'}</button>
-        </form>
-      </div>
-      <div class="card"><h3>What everyone thought</h3><div id="reviews" class="muted">Loading...</div></div>`;
+          <div class="row"><button class="primary" id="rvSave">${myReview ? 'Save changes' : 'Save review'}</button>${myReview ? '<button type="button" data-act="rvEditCancel">Cancel</button>' : ''}</div>
+        </form>`;
 }
+/** Redraws only the "Your rating" card (nothing else on the page, so a video keeps playing), then focuses `focus`. */
+export function redrawMyReview(focus) {
+  const card = $('#myReviewCard');
+  if (!card) return;
+  card.innerHTML = myReviewHTML(shownReview.movieId, shownReview.myReview);
+  const el = focus && $(focus);
+  if (el) el.focus();
+}
+/** Edit opens the form with the saved review in it; Cancel closes it again, unchanged. */
+export function editMyReview(open) {
+  const { movieId, myReview } = shownReview;
+  if (!myReview) return;
+  state.reviewEditing = open ? movieId : null;
+  state.draft = { movieId, rating: myReview.rating, body: myReview.body || '' };
+  redrawMyReview(open ? '#rvBody' : '#rvEdit');
+}
+/** After saving (here, or elsewhere: another page, another device): show the saved review, read only. */
+export function showSavedReview(movieId, saved, focus) {
+  if (shownReview.movieId !== movieId) return;
+  shownReview.myReview = saved;
+  state.reviewEditing = null;
+  state.draft = { movieId, rating: saved.rating, body: saved.body || '' };
+  redrawMyReview(focus);
+}
+/** The review the card currently shows (the watch page compares it with what the server says). */
+export const myShownReview = () => shownReview;
 export function reviewsHTML(r) {
   if (r.hidden)
     return `<p class="muted">Rate the movie to unlock everyone's reviews${r.stats && r.stats.n ? ` (${plural(r.stats.n, 'review')} so far)` : ''}.</p>`;

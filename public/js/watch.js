@@ -1,8 +1,8 @@
 // The watch page.
 import { state } from './state.js';
 import { TV_ICON, castPrepare } from './cast.js';
-import { $, esc, view } from './helpers.js';
-import { fillReviews, nextNight, reviewCardsHTML, runtimeBadge } from './home.js';
+import { $, esc, subsTrack, view } from './helpers.js';
+import { fillReviews, myShownReview, nextNight, reviewCardsHTML, runtimeBadge, showSavedReview } from './home.js';
 import { setupParty, teardownParty } from './party.js';
 import { GEAR_ICON, attachVideo } from './quality.js';
 import { FS_ICON, resizeHintSeen, setupLayout } from './watch-layout.js';
@@ -20,8 +20,16 @@ let reviewsShown = ''; // which movie, and when its latest review was saved, the
 function updateReviews(m, w) {
   const box = $('#watchReview');
   if (!box) return;
-  const save = $('#rvSave');
-  if (save) save.textContent = w.myReview ? 'Update review' : 'Save review';
+  // A review saved somewhere else (the Reviews tab, another device) shows here too, read only. Not while you're editing
+  // or typing in the form, so nothing you've written is lost.
+  const shown = myShownReview();
+  const mine = w.myReview || null;
+  const changed =
+    shown.movieId === m.id &&
+    mine &&
+    (!shown.myReview || shown.myReview.rating !== mine.rating || (shown.myReview.body || '') !== (mine.body || ''));
+  const typing = document.activeElement && document.activeElement.id === 'rvBody';
+  if (changed && state.reviewEditing !== m.id && !typing) showSavedReview(m.id, mine);
   const key = `${m.id}|${(w.stats && w.stats.n) || 0}|${(w.stats && w.stats.changed) || ''}`;
   if (key !== reviewsShown) {
     reviewsShown = key;
@@ -67,7 +75,7 @@ export function renderWatch() {
           <div class="player-box">
           <div class="player-wrap">
             ${m.prep.status !== 'ready' ? `<div class="empty"><h2>${m.prep.status === 'failed' ? 'This video could not be prepared' : 'Getting the video ready...'}</h2><p class="muted">${m.prep.status === 'failed' ? esc(m.prep.error) : 'It will start loading here by itself when it is ready.'}</p></div>` : ''}
-            <video id="vid" data-ready="${m.prep.status === 'ready' ? 1 : 0}" ${m.prep.status !== 'ready' ? 'class="hidden"' : ''} controls controlslist="nofullscreen" playsinline preload="metadata" ${m.prep.status === 'ready' && !m.hls ? `src="/stream/${m.id}"` : ''}>${m.hasSubs ? `<track kind="subtitles" src="/subs/${m.id}" srclang="en" label="Subtitles">` : ''}</video>
+            <video id="vid" data-ready="${m.prep.status === 'ready' ? 1 : 0}" ${m.prep.status !== 'ready' ? 'class="hidden"' : ''} controls controlslist="nofullscreen" playsinline preload="metadata" ${m.prep.status === 'ready' && !m.hls ? `src="/stream/${m.id}"` : ''}>${m.hasSubs ? `<track kind="subtitles" src="/subs/${m.id}" srclang="${esc(subsTrack(m.subsLang).lang)}" label="${esc(subsTrack(m.subsLang).label)}">` : ''}</video>
             <button class="fs-catch" id="fsCatch" type="button" title="Full screen" aria-label="Full screen"></button>
             <button class="tap hidden" id="tap" type="button">▶ Tap to join playback</button>
             <div class="cast-overlay hidden" id="castOverlay" aria-live="polite"></div>
@@ -78,7 +86,7 @@ export function renderWatch() {
             </div>
             <button type="button" class="fs-icon" id="fsBtn" aria-label="Full screen" title="Full screen (or double-click the video)">${FS_ICON}</button>
           </div>
-            <span class="grip" id="grip" role="slider" tabindex="0" aria-label="Video size: drag the corner, or use the arrow keys" title="Drag the corner to resize"></span>
+            <span class="grip" id="grip" role="slider" tabindex="0" aria-label="Video size" aria-description="Drag the corner, or use the arrow keys: right or up for bigger, left or down for smaller, Home and End for smallest and largest" title="Drag the corner to resize"></span>
             <span class="grip-hint ${resizeHintSeen() ? 'gone' : ''}" id="gripHint" aria-hidden="true">resize <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10L10 2M4.5 2H10V7.5"/></svg></span>
           </div>
           <div class="watchbar">
@@ -88,7 +96,7 @@ export function renderWatch() {
             </div>
             <button type="button" class="cast-btn" data-act="cast" title="Cast to TV (watches solo)" aria-label="Cast to TV. Casting watches solo.">${TV_ICON}<span>Cast <small>(solo)</small></span></button>
             <span class="muted small" id="partyNote">Connecting...</span>
-            <div class="reacts">${(state.cfg.reactions || []).map((e) => `<button type="button" data-act="react" data-e="${e}" aria-label="React ${e}">${e}</button>`).join('')}</div>
+            <div class="reacts">${(state.cfg.reactions || []).map((e) => `<button type="button" data-act="react" data-e="${esc(e)}" aria-label="React ${esc(e)}">${esc(e)}</button>`).join('')}</div>
           </div>
         </section>
         <aside class="chat">

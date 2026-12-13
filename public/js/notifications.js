@@ -17,8 +17,16 @@ export async function checkPush() {
   if (!pushSupported() || Notification.permission !== 'granted') return false;
   try {
     const reg = await navigator.serviceWorker.getRegistration();
-    const sub = reg && (await reg.pushManager.getSubscription());
+    let sub = reg && (await reg.pushManager.getSubscription());
     if (sub) {
+      const { publicKey } = await api('/api/push');
+      if (!publicKey) return false; // notifications are off on the server
+      if (!sameKey(sub, publicKey)) {
+        // signed up with a key the server no longer has (it was replaced): sign up again, no prompt needed
+        sub = await renew(reg, sub, publicKey);
+        state.pushOn = true;
+        return true;
+      }
       state.pushOn = true;
       const last = Number(localStore.get('vhs-push-synced')) || 0;
       if (Date.now() - last > 86400e3) {
@@ -38,6 +46,24 @@ const keyBytes = (b64) => {
   const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4));
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 };
+/** Whether this device signed up with the server's current key (true when the browser can't tell us). */
+function sameKey(sub, publicKey) {
+  const k = sub.options && sub.options.applicationServerKey;
+  if (!k) return true;
+  const a = new Uint8Array(k),
+    b = keyBytes(publicKey);
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+/** Sign up again with the server's current key, and drop the old sign-up on the server. */
+async function renew(reg, sub, publicKey) {
+  const old = sub.endpoint;
+  await sub.unsubscribe().catch(() => {});
+  const fresh = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+  await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: old } }).catch(() => {});
+  await api('/api/push/subscribe', { method: 'POST', body: { subscription: fresh.toJSON() } });
+  localStore.set('vhs-push-synced', Date.now());
+  return fresh;
+}
 /** Turn notifications on for this device. Call it straight from a tap: browsers only show the Allow prompt then. */
 export function enablePush() {
   const perm =
@@ -61,7 +87,10 @@ export function enablePush() {
     }
     await navigator.serviceWorker.ready;
     const { publicKey } = await api('/api/push');
+    if (!publicKey)
+      throw new Error('Notifications are off on the server right now. Let an admin know; email reminders still work.');
     let sub = await reg.pushManager.getSubscription();
+    if (sub && !sameKey(sub, publicKey)) sub = await renew(reg, sub, publicKey);
     if (!sub)
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
     await api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } });

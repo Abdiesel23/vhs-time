@@ -35,6 +35,27 @@ const hideResizeHint = () => {
 const IS_FIREFOX = /firefox\//i.test(navigator.userAgent);
 const SIZE_KEY = 'vhs-watch-size';
 const getSize = () => store.get(SIZE_KEY) / 1000;
+const smallest = (watch) => (watch.classList.contains('solo') ? -0.45 : -0.2); // smaller without the chat beside it
+// The resize corner is a slider for screen readers: its range, where it is now, and that position in words, which is
+// read out each time it changes. The numbers are the size setting in percent (-45 or -20 to 100, normal is 0).
+function describeGrip(s, lo) {
+  const grip = $('#grip');
+  if (!grip) return;
+  const words =
+    s <= lo + 0.005
+      ? 'smallest'
+      : s < -0.005
+        ? 'smaller than normal'
+        : s <= 0.005
+          ? 'normal size'
+          : s >= 0.995
+            ? 'largest'
+            : 'larger than normal';
+  grip.setAttribute('aria-valuemin', String(Math.round(lo * 100)));
+  grip.setAttribute('aria-valuemax', '100');
+  grip.setAttribute('aria-valuenow', String(Math.round(s * 100)));
+  grip.setAttribute('aria-valuetext', words);
+}
 export function applyLayout() {
   const watch = $('.watch'),
     main = $('#view'),
@@ -48,12 +69,14 @@ export function applyLayout() {
     if (vid) vid.style.maxHeight = '';
     if (chat) chat.style.height = '';
   };
+  const lo = smallest(watch);
+  describeGrip(clamp(getSize(), lo, 1), lo);
   if (!wideLayout() || document.fullscreenElement || document.webkitFullscreenElement) return reset();
   const cs = getComputedStyle(main);
   const base = main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); // the normal content width
   const maxW = Math.max(base, document.documentElement.clientWidth - 32);
   const solo = watch.classList.contains('solo');
-  const s = clamp(getSize(), solo ? -0.45 : -0.2, 1);
+  const s = clamp(getSize(), lo, 1);
   const w = s >= 0 ? base + (maxW - base) * s : base * (1 + s);
   watch.style.width = `${Math.round(w)}px`;
   watch.style.marginLeft = `${Math.round((base - w) / 2)}px`; // stays centred on the page, spilling evenly into both sides
@@ -63,15 +86,38 @@ export function applyLayout() {
   if (!solo && chat && pw)
     chat.style.height = `${Math.max(380, pw.offsetHeight + ($('.watchbar') ? $('.watchbar').offsetHeight : 0))}px`;
 }
+// Everything setupLayout attaches outside the watch area itself (a document listener, size watchers). The watch area is
+// rebuilt each time the Watch page opens, so the previous set is removed first instead of piling up.
+let teardown = null;
+// Firefox shrinks its video controls on narrow videos and moves or drops its full-screen button, so the invisible
+// button that stands in for it is only used when the video is wide enough for the full set of controls.
+const FIREFOX_FULL_CONTROLS_PX = 480;
 export function setupLayout() {
+  if (teardown) teardown();
+  teardown = null;
   const grip = $('#grip'),
     watch = $('.watch');
   if (!grip || !watch) return;
+  const gone = new AbortController(),
+    watchers = [];
+  const watchSize = (el, fn) => {
+    const ro = new ResizeObserver(fn);
+    ro.observe(el);
+    watchers.push(ro);
+  };
+  teardown = () => {
+    gone.abort();
+    watchers.forEach((ro) => ro.disconnect());
+  };
   const step = (px) => {
     // px of drag -> change in size
     const main = $('#view');
     const span = Math.max(200, document.documentElement.clientWidth - 32 - main.clientWidth);
-    store.set(SIZE_KEY, clamp(getSize() + px / span, watch.classList.contains('solo') ? -0.45 : -0.2, 1) * 1000);
+    store.set(SIZE_KEY, clamp(getSize() + px / span, smallest(watch), 1) * 1000);
+    applyLayout();
+  };
+  const jump = (size) => {
+    store.set(SIZE_KEY, size * 1000);
     applyLayout();
   };
   grip.addEventListener('pointerdown', (e) => {
@@ -98,16 +144,20 @@ export function setupLayout() {
     grip.addEventListener('pointerup', up);
     grip.addEventListener('pointercancel', up);
   });
+  // Keys as on any slider: Right or Up bigger, Left or Down smaller, Home smallest, End largest.
+  const keys = {
+    ArrowRight: () => step(40),
+    ArrowUp: () => step(40),
+    ArrowLeft: () => step(-40),
+    ArrowDown: () => step(-40),
+    Home: () => jump(smallest(watch)),
+    End: () => jump(1),
+  };
   grip.addEventListener('keydown', (e) => {
-    if (['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) hideResizeHint();
-    if (['ArrowRight', 'ArrowDown'].includes(e.key)) {
-      e.preventDefault();
-      step(40);
-    }
-    if (['ArrowLeft', 'ArrowUp'].includes(e.key)) {
-      e.preventDefault();
-      step(-40);
-    }
+    if (!keys[e.key]) return;
+    e.preventDefault();
+    hideResizeHint();
+    keys[e.key]();
   });
   grip.addEventListener('dblclick', () => {
     store.set(SIZE_KEY, 0);
@@ -115,7 +165,7 @@ export function setupLayout() {
     toast('Back to the normal size', 'ok', 1200);
   });
   const pw = $('.player-wrap');
-  if (window.ResizeObserver && pw) new ResizeObserver(() => applyLayout()).observe(pw);
+  if (window.ResizeObserver && pw) watchSize(pw, () => applyLayout());
 
   // full screen: the whole watch area goes full screen, so the chat can be brought up over the movie (hidden at first)
   const fsBtn = $('#fsBtn'),
@@ -138,7 +188,7 @@ export function setupLayout() {
       else fsBtn.click();
     });
     const placeCatch = () => {
-      if (!vid || !IS_FIREFOX || vid.classList.contains('hidden')) {
+      if (!vid || !IS_FIREFOX || vid.classList.contains('hidden') || vid.offsetWidth < FIREFOX_FULL_CONTROLS_PX) {
         fsCatch.style.display = 'none';
         return;
       }
@@ -147,9 +197,9 @@ export function setupLayout() {
       fsCatch.style.top = vid.offsetTop + vid.offsetHeight - 40 + 'px';
     };
     placeCatch();
-    if (window.ResizeObserver && vid) new ResizeObserver(placeCatch).observe(vid);
+    if (window.ResizeObserver && vid) watchSize(vid, placeCatch);
     if (vid) vid.addEventListener('loadedmetadata', placeCatch);
-    document.addEventListener('fullscreenchange', () => setTimeout(placeCatch, 60));
+    document.addEventListener('fullscreenchange', () => setTimeout(placeCatch, 60), { signal: gone.signal });
   }
   if (vid && watch.webkitRequestFullscreen && !watch.requestFullscreen)
     vid.addEventListener('webkitbeginfullscreen', () => {

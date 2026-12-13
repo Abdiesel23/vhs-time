@@ -2,6 +2,8 @@
 
 Every setting in `.env`, and choosing the movie search source.
 
+The app checks the settings when it starts. If one can't be understood (a word where a number goes, a misspelled time zone, an address without `https://`), it doesn't start: the container log lists each one, what it says and what it should look like. Yes/no settings take `yes`, `true`, `on` or `1`, and `no`, `false`, `off` or `0`, in any case. A setting left blank uses its default.
+
 ## Movie search: TMDB, OMDb or Radarr
 
 Set up in **Settings > Movie info** (keys can also go in `.env`). Keys stay on your server and are never sent to browsers. On **Automatic**, the first one that's set up is used, in this order:
@@ -25,29 +27,30 @@ Set these in `.env` (see `.env.example`). Many of the app's settings can also be
 | `ADMIN_EMAILS` | *(empty)* | Email addresses that are admins. Required without `OIDC_ADMIN_GROUP`, and with Google, Microsoft or Apple. See [Who may join](authentication.md#who-may-join) |
 | `ALLOWED_EMAILS` | *(empty)* | Email addresses that may join (admins always may). Required in the same cases. When set, nobody else can join, whatever the provider allows |
 | `LEAVE_URL` | *(empty)* | Where a member who leaves is sent to delete their sign-in account too, e.g. an Authentik unenrollment flow. See [Letting members leave](authentication.md#letting-members-leave) |
+| `OIDC_SIGNOUT_URL` | *(empty)* | Your sign-in provider's own sign-out page. Sign out then signs members out of the club and sends them there, so they're signed out of both. Checked at start: must start with `https://` (or `http://`). See [Signing out](authentication.md#signing-out) |
 | `OIDC_PROVIDER_NAME` | `Authentik` | Name shown on the sign-in button (e.g. `Authelia`, `Pocket ID`) |
 | `OIDC_SCOPES` | *(automatic)* | Scopes asked for at sign-in. By default `openid profile email`, plus `groups` when the provider offers it |
 | `SESSION_HOURS` | `12` | Hours before the app re-checks with the sign-in provider |
 | `TMDB_API_KEY` | *(empty)* | TMDB API key or read-access token (or add it in Settings > Movie info) |
 | `OMDB_API_KEY` | *(empty)* | OMDb key, used when there's no TMDB key (or add it in Settings > Movie info) |
 | `CLUB_NAME` | `VHS Time` | Name shown in the app, emails and posts |
-| `CLUB_INTERVAL_DAYS` | `14` | Days a round lasts after the pick |
+| `CLUB_INTERVAL_DAYS` | `14` | Days a round lasts, counted from when the movie is ready to watch (so a long download doesn't eat into the watching time) |
 | `CLUB_TIMEZONE` | `UTC` | Time zone for watch nights, e.g. `America/Chicago` |
 | `WATCH_NIGHT_HOUR` | `21` | Hour of the suggested watch night (9 PM) |
 | `PORT` | `3000` | Host port |
 | `CONTAINER_NAME` | `vhs-time` | Name of the container |
 | `DATA_PATH` | `./data` | Host folder for the database, settings and converted copies |
 | `BACKUP_PATH` | `backups` in the data folder | Host folder where Settings > Backups saves copies. Not inside the media folder or the converted copies |
-| `BACKUP_MAX_COUNT` | *(no limit)* | How many backups to keep. When a new one goes over, the oldest is deleted. (`KEEP_BACKUPS`, the old name, still works) |
+| `BACKUP_MAX_COUNT` | 20 in `.env.example` and the template; *no limit* when blank or left out | How many backups to keep. When a new one goes over, the oldest is deleted. (`KEEP_BACKUPS`, the old name, still works) |
 | `BACKUP_EMAIL_ADMINS` | `yes` | Email every admin each time a backup is attempted (from Settings or the schedule), saying whether it was saved or failed and why. `no` turns it off |
-| `BACKUP_MAX_TOTAL_MB` | *(no limit)* | How much space all backups may take up, in MB. When a new one goes over, the oldest are deleted until they fit; the new one is always kept |
+| `BACKUP_MAX_TOTAL_MB` | 500 in `.env.example` and the template; *no limit* when blank or left out | How much space all backups may take up, in MB. When a new one goes over, the oldest are deleted until they fit; the new one is always kept |
 | `MEDIA_PATH` | `./media` | Host folder for the club's movie files |
 | `LIBRARY_PATH` | *(empty library folder in the data folder)* | Your main movie library, read-only, for Radarr copies |
 | `PUID`, `PGID`, `UMASK` | `99`, `100`, `002` | User, group and file mode the app runs with. `99:100` is Unraid's; use your own (usually `1000:1000`) on other Linux |
 | `TRUST_PROXY` | `false` | `true` behind a reverse proxy (trusts one hop), or the number of proxy hops. Settings > Status > **Visitor addresses** shows whether it's working |
 | `REAL_IP_HEADER` | *(empty)* | A header your proxy fills with the visitor's address: `x-real-ip` for Nginx Proxy Manager. See [docs/reverse-proxy.md](reverse-proxy.md) |
 | `COOKIE_SECURE` | *(auto)* | On automatically when `PUBLIC_URL` is https |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME`, `SMTP_SECURE` | *(empty)* | Email login; if set, the app's email settings are read-only |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_FROM_NAME`, `SMTP_SECURE` | *(empty)* | Email login; if set, the app's email settings are read-only. The password is used exactly as given (a Google app password in groups of four loses its spaces). `SMTP_PASSWORD_FILE` can name a file holding it instead. A `SMTP_PORT` that isn't 1 to 65535, a `SMTP_SECURE` that isn't yes or no, or a password file that can't be read doesn't stop the app: email stays off, and the log and Settings > Email say what to fix |
 | `SETTINGS_KEY` | *(random file)* | Your own key for encrypting saved passwords |
 | `DISCORD_WEBHOOK_URL`, `DISCORD_INVITE` | *(empty)* | Discord channel webhook and invite link |
 | `RADARR_URL`, `RADARR_API_KEY` | *(empty)* | Radarr address and API key (or set them in the app) |

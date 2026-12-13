@@ -7,10 +7,20 @@
 // in .env (OPENSUBTITLES_API_KEY, OPENSUBTITLES_USERNAME, OPENSUBTITLES_PASSWORD) or in the app (Settings > Subtitles),
 // where the key and password are stored encrypted.
 const fs = require('fs');
+const { announcedTooBig, dropBody, readUpTo } = require('./read-limit');
 
 const API = 'https://api.opensubtitles.com/api/v1';
 const UA = 'VHS Time v1.0';
 const MAX_BYTES = 5 * 1024 * 1024;
+
+/** Whether a subtitle file has timings ("-->"), in UTF-8, the old Windows encoding, or UTF-16 (either byte order). */
+function hasTimings(buf) {
+  const b = Buffer.from(buf || []);
+  if (b.toString('latin1').includes('-->')) return true;
+  const le = b[0] === 0xff && b[1] === 0xfe,
+    be = b[0] === 0xfe && b[1] === 0xff;
+  return (le || be) && new TextDecoder(le ? 'utf-16le' : 'utf-16be').decode(b).includes('-->');
+}
 
 /** OpenSubtitles' file hash: the size plus the 64-bit little-endian sums of the first and last 64 KB. Exact-match lookups. */
 function osHash(file) {
@@ -278,9 +288,15 @@ function createSubtitles({ settings, fetchFn = (...a) => fetch(...a), log = cons
     if (link.protocol !== 'https:' || !/(^|\.)opensubtitles\.(com|org)$/i.test(link.hostname))
       throw new Error('OpenSubtitles sent an unexpected download address');
     const res = await fetchFn(link.href, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) });
-    if (!res.ok) throw new Error(`Couldn't download the subtitle file (${res.status})`);
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (!buf.length || buf.length > MAX_BYTES) throw new Error('The subtitle file was empty or too big');
+    if (!res.ok) {
+      dropBody(res);
+      throw new Error(`Couldn't download the subtitle file (${res.status})`);
+    }
+    const tooBig = "The subtitle file is over 5 MB, so it isn't a normal subtitle file. Choose another.";
+    if (announcedTooBig(res, MAX_BYTES)) throw new Error(tooBig); // checked before downloading (see read-limit.js)
+    const buf = await readUpTo(res, MAX_BYTES);
+    if (!buf) throw new Error(tooBig);
+    if (!buf.length) throw new Error('The subtitle file was empty');
     return { buf, remaining: quota.remaining, resetAt: quota.resetAt, fileName: d.file_name || '' };
   }
 
@@ -304,8 +320,30 @@ function createSubtitles({ settings, fetchFn = (...a) => fetch(...a), log = cons
     return { ok: true, signedIn: false, remaining: null };
   }
 
+  /** For "Test": try the typed key and login, and put the old ones back if OpenSubtitles turns them down. */
+  async function tryTyped(b, check) {
+    const before = {
+      key: settings.getSecret('subs.key'),
+      user: settings.get('subs.user', ''),
+      pass: settings.getSecret('subs.pass'),
+      auto: settings.get('subs.auto', true),
+      quota,
+    };
+    save(b);
+    try {
+      return await check();
+    } catch (e) {
+      settings.setSecret('subs.key', before.key || '');
+      settings.set('subs.user', before.user || '');
+      settings.setSecret('subs.pass', before.pass || '');
+      settings.set('subs.auto', before.auto);
+      quota = before.quota;
+      throw e;
+    }
+  }
+
   const autoOn = () => configured() && settings.get('subs.auto', true) !== false;
-  return { configured, autoOn, view, save, search, download, test };
+  return { configured, autoOn, view, save, tryTyped, search, download, test };
 }
 
-module.exports = { createSubtitles, osHash, rank, similarity, autoPick, sourceOf };
+module.exports = { createSubtitles, osHash, rank, similarity, autoPick, sourceOf, hasTimings };

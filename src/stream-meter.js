@@ -1,6 +1,6 @@
 'use strict';
 // Counts every byte of video the server sends, per stream, for the admin Streams page. In memory only.
-const { addressTag } = require('./web');
+const { networkTag } = require('./web');
 
 // Counts every byte of video the server sends, per stream (member + movie + device, or a TV link), in one-second buckets,
 // so the admin can see live and recent bandwidth. In memory only: it starts fresh when the app restarts.
@@ -38,9 +38,11 @@ function deviceOf(ua) {
 }
 /** Starts counting what this response sends. info: { userId, username, movieId, title, kind: 'browser' | 'tv', device, quality } */
 function meterResponse(req, res, info) {
-  // one stream per viewer, movie, device and place; the place is a tag, never the address itself
+  // One stream per viewer, movie, device and place. The place is a tag of the home network, never the address itself,
+  // and the network rather than the whole address: on IPv6, devices switch to a fresh private address every few hours,
+  // which would split one viewer into two streams mid-movie.
   const key =
-    info.kind === 'tv' ? `tv:${info.pass}` : `${info.userId}:${info.movieId}:${addressTag(req)}:${info.device}`;
+    info.kind === 'tv' ? `tv:${info.pass}` : `${info.userId}:${info.movieId}:${networkTag(req)}:${info.device}`;
   let s = meter.streams.get(key);
   if (!s) {
     s = {

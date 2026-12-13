@@ -407,7 +407,10 @@ async function cycle(n) {
     assert.equal((await call(admin, 'POST', '/api/week/finish')).status, 200);
     stats.earlyFinish++;
   } else {
-    h.db.prepare('UPDATE weeks SET picked_at = ? WHERE id = ?').run(hoursAgo(14 * 24 + 1), w.id);
+    // the round lasts 14 days from when the movie was ready to watch
+    h.db
+      .prepare('UPDATE weeks SET picked_at = ?, ready_at = ? WHERE id = ?')
+      .run(hoursAgo(14 * 24 + 2), hoursAgo(14 * 24 + 1), w.id);
     await minute();
   }
   assert.equal(h.db.prepare('SELECT status FROM weeks WHERE id = ?').get(w.id).status, 'done');

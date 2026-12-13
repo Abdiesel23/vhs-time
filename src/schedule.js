@@ -95,6 +95,9 @@ function buildIcs({ uid, start, minutes = 150, summary, description, url }) {
       'METHOD:PUBLISH',
       'BEGIN:VEVENT',
       `UID:${uid}`,
+      // a newer version than any invite made before it (seconds count up), so a calendar that already has this event
+      // moves it to the new time (the second watch night can be changed) instead of keeping the old one
+      `SEQUENCE:${Math.floor(Date.now() / 1000)}`,
       `DTSTAMP:${icsTime(new Date())}`,
       `DTSTART:${icsTime(start)}`,
       `DTEND:${icsTime(end)}`,

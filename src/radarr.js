@@ -92,6 +92,20 @@ function createRadarr({ settings, fetchImpl = (...a) => fetch(...a), env = proce
     settings.set('radarr', next); // an address in .env always wins over this one (see config())
   }
 
+  /** For "Test connection": try the typed address and key, and put the old ones back if Radarr can't be reached with them. */
+  async function tryTyped(body, check) {
+    const before = { cfg: settings.get('radarr', null), key: settings.getSecret('radarr.key'), last };
+    save(body);
+    try {
+      return await check();
+    } catch (e) {
+      settings.set('radarr', before.cfg || {});
+      settings.setSecret('radarr.key', before.key || '');
+      last = before.last;
+      throw e;
+    }
+  }
+
   function view() {
     const c = config();
     return {
@@ -128,11 +142,27 @@ function createRadarr({ settings, fetchImpl = (...a) => fetch(...a), env = proce
         },
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(20_000),
+        // Never follow a redirect: the API key travels in a header that isn't dropped when a redirect leads to another
+        // server (a proxy's sign-in page, say), so it would go wherever the redirect points.
+        redirect: 'manual',
       });
     } catch (e) {
       last = { ok: false, at: new Date().toISOString(), error: `Could not reach Radarr at ${c.url}` };
       throw new RadarrError(
         `Could not reach Radarr at ${c.url}. Use the address the server can reach it on, e.g. http://192.168.1.50:7878`,
+      );
+    }
+    if (res.status >= 300 && res.status < 400) {
+      let to = '';
+      try {
+        to = new URL(res.headers.get('location') || '', c.url).origin; // where to (just the address, no details)
+      } catch {
+        /* no usable Location */
+      }
+      last = { ok: false, at: new Date().toISOString(), error: "The address redirects, so it isn't Radarr's own" };
+      throw new RadarrError(
+        `${c.url} sends requests on${to ? ` to ${to}` : ' somewhere else'}, so it isn't Radarr's own address (the API key was not sent there). Use the address Radarr has on your network, e.g. http://192.168.1.50:7878`,
+        502,
       );
     }
     if (res.status === 401) {
@@ -167,7 +197,7 @@ function createRadarr({ settings, fetchImpl = (...a) => fetch(...a), env = proce
       } catch {
         last = { ok: false, at: new Date().toISOString(), error: "The address answered, but it isn't Radarr" };
         throw new RadarrError(
-          `${c.url} answered, but not the way Radarr does${res.redirected ? ' (it sent us to another page, perhaps a sign-in page)' : ''}. Use Radarr's own address on your network, not one that goes through Authentik or another proxy, e.g. http://192.168.1.50:7878`,
+          `${c.url} answered, but not the way Radarr does. Use Radarr's own address on your network, not one that goes through Authentik or another proxy, e.g. http://192.168.1.50:7878`,
           502,
         );
       }
@@ -180,6 +210,7 @@ function createRadarr({ settings, fetchImpl = (...a) => fetch(...a), env = proce
     config,
     view,
     save,
+    tryTyped,
     enabled,
     configured,
     call,

@@ -34,6 +34,7 @@ module.exports = function registerLibraryRoutes(ctx) {
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
       const p = path.join(dir, e.name);
+      if (e.isSymbolicLink() && !mediaPath(path.relative(MEDIA_DIR, p))) continue; // a shortcut out of the media folder
       if (e.isDirectory()) {
         if (depth < 3) walk(p, depth + 1, out);
       } else out.push(path.relative(MEDIA_DIR, p).split(path.sep).join('/'));
@@ -84,7 +85,11 @@ module.exports = function registerLibraryRoutes(ctx) {
     const m = getMovie(req.params.id);
     if (!m) throw new HttpError(404, 'Movie not found');
     const rel = validFile((req.body || {}).file, m.id);
-    if (fetcher.isActive(m.id)) fetcher.stop(m.id).catch(() => {}); // a file added by hand wins over a Radarr download
+    // the file it already has (Save pressed without changing it): nothing to do, so nobody's playback stops. Only a
+    // file whose preparation failed is tried again.
+    if (rel === m.file && m.prep_status !== 'failed') return ok(res);
+    // a file added by hand wins over a Radarr download; Radarr keeps its files, since this one may be among them
+    if (fetcher.isActive(m.id)) fetcher.stop(m.id, { keepFiles: true }).catch(() => {});
     attachFile(m, rel);
     ok(res);
   });

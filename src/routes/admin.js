@@ -1,8 +1,9 @@
 'use strict';
 // Admin settings, the status card and saving a backup on the server.
 const db = require('../db');
+const { lockedSecretsAdvice } = require('../settings');
 const fs = require('fs');
-const { EMAIL_RE } = require('../notify');
+const { EMAIL_RE, cleanMailPassword } = require('../notify');
 const {
   APP_VERSION,
   AUTO_CLEANUP,
@@ -35,6 +36,7 @@ module.exports = function registerAdminRoutes(ctx) {
     movieInfo,
     notifier,
     notifyEventsView,
+    push,
     radarr,
     radarrProblems,
     settings,
@@ -56,6 +58,7 @@ module.exports = function registerAdminRoutes(ctx) {
         fromName: m.fromName,
         hasPassword: notifier.hasPassword(),
         fromEnv: notifier.usingEnv,
+        problems: notifier.envProblems(), // SMTP settings in .env that can't be understood: email is off until fixed
       },
       timing: notifier.timing(),
       emailReady: notifier.emailReady(),
@@ -65,14 +68,26 @@ module.exports = function registerAdminRoutes(ctx) {
       subtitles: subtitles.view(),
       movieInfo: movieInfo.view(),
       notifyEvents: notifyEventsView(),
+      pushOn: push.on(), // false: the notification key can't be read or made (the log says why)
       backups: backups.view(),
     };
   }
 
   app.get('/api/admin/settings', auth, adminOnly, (req, res) => res.json(settingsView()));
 
+  // Settings' Save sends every card at once. They're saved in one go (a database transaction): if any card has a value
+  // that's refused, nothing at all is saved, and the error names that one; otherwise an earlier card would be saved and
+  // a later one not, with "save failed" shown for both.
   app.put('/api/admin/settings', auth, adminOnly, (req, res) => {
-    const { mail, timing, password } = req.body || {};
+    let radarrChanged = false;
+    db.transaction(() => saveSettings(req.body || {}, () => (radarrChanged = true)))();
+    if (radarrChanged) checkRadarrHealth().catch(() => {}); // re-check right away with the new settings, once saved
+    res.json(settingsView());
+  });
+
+  function saveSettings(body, onRadarr) {
+    const req = { body };
+    const { mail, timing, password } = body;
     if (req.body && req.body.discord) {
       try {
         discord.save(req.body.discord);
@@ -100,7 +115,7 @@ module.exports = function registerAdminRoutes(ctx) {
       } catch (e) {
         throw new HttpError(400, e.message);
       }
-      checkRadarrHealth().catch(() => {}); // re-check right away with the new settings
+      onRadarr();
     }
     if ((mail || password || (req.body && req.body.clearPassword)) && notifier.usingEnv) {
       if (mail || password)
@@ -129,8 +144,10 @@ module.exports = function registerAdminRoutes(ctx) {
           .slice(0, 60),
       });
     }
+    // Google shows app passwords in groups ("abcd efgh ijkl mnop"): those lose their spaces. Any other password is
+    // saved exactly as typed, spaces and all.
     if (!notifier.usingEnv && typeof password === 'string' && password.length)
-      settings.setSecret('mail.pass', password.replace(/\s+/g, '')); // Google shows app passwords with spaces
+      settings.setSecret('mail.pass', cleanMailPassword(password));
     if (!notifier.usingEnv && req.body && req.body.clearPassword === true) settings.setSecret('mail.pass', '');
     if (req.body && req.body.video) {
       const maxMbps = Number(req.body.video.maxMbps),
@@ -158,8 +175,7 @@ module.exports = function registerAdminRoutes(ctx) {
         throw new HttpError(400, 'The reminder must come before the deadline (or be 0 for none)');
       settings.set('timing', { voteHours, pickHours, remindHoursBefore: remind });
     }
-    res.json(settingsView());
-  });
+  }
 
   app.post(
     '/api/admin/settings/test-email',
@@ -202,8 +218,8 @@ module.exports = function registerAdminRoutes(ctx) {
     adminOnly,
     rateLimit(60, 3600e3),
     ah(async (req, res) => {
-      if (req.body && typeof req.body === 'object') movieInfo.save(req.body);
-      res.json(await movieInfo.test());
+      // a typed key that works is kept (so Test works before Save); one that's refused is thrown away, keeping the old one
+      res.json(req.body && typeof req.body === 'object' ? await movieInfo.tryTyped(req.body) : await movieInfo.test());
     }),
   );
 
@@ -240,7 +256,9 @@ module.exports = function registerAdminRoutes(ctx) {
           .all()
           .map((m) => ({ id: m.id, title: m.title, error: m.prep_error })),
       },
-      email: { ready: notifier.emailReady(), last: notifier.lastResult() },
+      lockedSecrets: settings.lockedSecrets(), // saved passwords the key can't unlock (see settings.js)
+      lockedSecretsAdvice,
+      email: { ready: notifier.emailReady(), last: notifier.lastResult(), problems: notifier.envProblems() },
       discord: { ready: discord.ready(), last: discord.lastResult() },
       casts: activeCasts(),
       radarr: {
@@ -267,7 +285,8 @@ module.exports = function registerAdminRoutes(ctx) {
           cloudflareAddr: cloudflareIp(ip),
           viaCloudflare: !!req.get('cf-ray'),
           trustProxy: TRUST_PROXY,
-          realIpHeader: REAL_IP_HEADER,
+          realIpHeader: REAL_IP_HEADER === 'x-forwarded-for' ? '' : REAL_IP_HEADER, // that one is ignored (see web.js)
+          ignoredHeader: REAL_IP_HEADER === 'x-forwarded-for',
           hasCfHeader: !!req.get('cf-connecting-ip'),
         };
       })(),

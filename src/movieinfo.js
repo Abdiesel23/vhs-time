@@ -264,6 +264,31 @@ function createMovieInfo({
     return view();
   }
 
+  /**
+   * For "Test": save what was typed, test it, and throw away any typed key that was refused, putting the previous one
+   * back (each key on its own). The source choice is kept: choosing one never breaks search. refused says which typed
+   * keys were thrown away, and whether there was an earlier key to go back to.
+   */
+  async function tryTyped(b = {}) {
+    const keys = [
+      ['tmdb', 'tmdbKey', 'movies.tmdbKey', 'TMDB_API_KEY'],
+      ['omdb', 'omdbKey', 'movies.omdbKey', 'OMDB_API_KEY'],
+    ];
+    const before = Object.fromEntries(keys.map(([src, , secret]) => [src, settings.getSecret(secret)]));
+    save(b);
+    let v = await test();
+    const refused = {};
+    for (const [src, field, secret, envName] of keys) {
+      const typed = typeof b[field] === 'string' && b[field].trim() && !env(envName);
+      if (!typed || !health[src] || health[src].ok) continue;
+      settings.setSecret(secret, before[src] || '');
+      refused[src] = { error: health[src].error, keptPrevious: !!before[src] };
+      delete health[src];
+    }
+    if (Object.keys(refused).length) v = await test(); // how things stand with the keys that are actually saved
+    return { ...v, refused };
+  }
+
   return {
     enabled: () => !!primary(),
     provider: primary,
@@ -274,6 +299,7 @@ function createMovieInfo({
     view,
     save,
     test,
+    tryTyped,
   };
 }
 

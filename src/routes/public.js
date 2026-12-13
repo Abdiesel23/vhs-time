@@ -7,6 +7,8 @@ const {
   INTERVAL_DAYS,
   KEEP_ROUNDS,
   LEAVE_URL,
+  OIDC_SIGNOUT_URL,
+  OIDC_INSECURE,
   PROVIDER_NAME,
   REACTIONS,
 } = require('../config');
@@ -33,6 +35,8 @@ module.exports = function registerPublicRoutes(ctx) {
       leaveDeletesAccount: !!LEAVE_URL, // so the Leave button can say what happens
       voteHours: notifier.timing().voteHours,
       keepRounds: AUTO_CLEANUP ? KEEP_ROUNDS : 0,
+      insecureSignIn: OIDC_INSECURE, // every page then warns that sign-in isn't encrypted
+      signOutUrl: OIDC_SIGNOUT_URL, // the provider's sign-out page: Sign out goes there after signing out of the club
     }),
   );
 };

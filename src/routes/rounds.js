@@ -75,6 +75,7 @@ module.exports = function registerRoundsRoutes(ctx) {
         "UPDATE weeks SET status = 'voting', genre = NULL, picker_id = NULL, picker_locked = 0, voting_since = ?, vote_reminded_at = NULL WHERE id = ?",
       ).run(now(), w.id);
     })();
+    tellVotingOpen(w.id, { reset: true }); // everyone's votes were thrown out: tell them to vote again
     ok(res);
   });
 

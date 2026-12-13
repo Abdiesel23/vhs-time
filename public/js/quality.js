@@ -43,11 +43,32 @@ function loadHlsLib() {
 export function attachVideo(p, m) {
   if (!p || m.prep.status !== 'ready' || !m.hls) return;
   const vid = p.vid;
+  // The single prepared file instead (also when the quality levels give up mid-movie): carry on from the same moment,
+  // playing or paused as it was, without telling the group it paused or jumped (like switching quality on an iPhone).
   const single = () => {
     if (state.party !== p) return;
+    const at = vid.currentTime || 0,
+      wasPaused = vid.paused;
     destroyHls(p);
     p.q = null;
+    p.remoteGuard = Date.now() + 5000;
     vid.src = `/stream/${m.id}`;
+    if (at > 0.5 || !wasPaused)
+      vid.addEventListener(
+        'loadedmetadata',
+        () => {
+          if (state.party !== p) return;
+          p.remoteGuard = Date.now() + 3000;
+          if (at > 0.5) vid.currentTime = at;
+          if (!wasPaused) {
+            p.expect.play = true;
+            vid.play().catch(() => {
+              p.expect.play = false;
+            });
+          }
+        },
+        { once: true },
+      );
     drawQuality(p);
   };
   // iPhones and iPads: Apple's own player handles the quality levels (Auto) best, and keeps AirPlay working.

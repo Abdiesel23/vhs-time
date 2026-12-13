@@ -19,7 +19,7 @@ module.exports = function registerReviewsRoutes(ctx) {
     const reviews = db
       .prepare(
         `SELECT r.rating, r.body, r.updated_at, u.username FROM reviews r JOIN users u ON u.id = r.user_id
-     WHERE r.movie_id = ? ORDER BY r.updated_at DESC`,
+     WHERE r.movie_id = ? ORDER BY r.updated_at DESC, r.rowid DESC`, // newest first (two in the same millisecond: the one written later)
       )
       .all(m.id);
     res.json({ hidden: false, stats, reviews });

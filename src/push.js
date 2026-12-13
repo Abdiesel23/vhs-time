@@ -28,19 +28,69 @@ function pushHostOk(endpoint) {
   }
 }
 
-/** Load the app's VAPID keys from the data folder, making them on first start. */
-function loadKeys(dataDir) {
-  const file = path.join(dataDir, '.vapid.json');
+/** Whether a saved key file holds a usable private key. */
+function usable(k) {
   try {
-    const k = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (k && k.jwk && k.jwk.d) return k;
+    if (!k || !k.jwk || !k.jwk.d || !k.jwk.x || !k.jwk.y) return false;
+    crypto.createPrivateKey({ key: k.jwk, format: 'jwk' });
+    return true;
   } catch {
-    /* first start */
+    return false;
   }
-  const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-  const k = { jwk: privateKey.export({ format: 'jwk' }), created: new Date().toISOString() };
-  fs.writeFileSync(file, JSON.stringify(k), { mode: 0o600 });
-  return k;
+}
+
+/**
+ * The app's notification key (VAPID), from the data folder. A new one is only ever made when the file isn't there
+ * (first start): every phone and browser signs up with this key, so a new one cuts them all off until they sign up
+ * again (pages do that on their own, see public/js/notifications.js). A damaged file is set aside and replaced; one
+ * that can't be read is left alone and notifications stay off (null) until that's fixed.
+ */
+function loadKeys(dataDir, log = console) {
+  const file = path.join(dataDir, '.vapid.json');
+  const make = () => {
+    const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const k = { jwk: privateKey.export({ format: 'jwk' }), created: new Date().toISOString() };
+    try {
+      fs.writeFileSync(file, JSON.stringify(k), { mode: 0o600, flag: 'wx' }); // wx: never over an existing file
+      return k;
+    } catch (e) {
+      if (e.code === 'EEXIST') return loadKeys(dataDir, log); // made at the same moment by something else
+      log.error(
+        `Phone notifications are off: can't create ${file} (${e.code}). Check that the data folder is writable.`,
+      );
+      return null;
+    }
+  };
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    if (e.code === 'ENOENT') return make(); // first start
+    log.error(
+      `Phone notifications are off: can't read the notification key, ${file} (${e.code}). Check that the app's user (PUID) owns it. It wasn't replaced: a new key would cut off every phone and browser that turned notifications on.`,
+    );
+    return null;
+  }
+  let k = null;
+  try {
+    k = JSON.parse(text);
+  } catch {
+    /* damaged */
+  }
+  if (usable(k)) return k;
+  const aside = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+  try {
+    fs.renameSync(file, aside);
+  } catch (e) {
+    log.error(
+      `Phone notifications are off: the notification key, ${file}, is damaged and can't be moved aside (${e.code}).`,
+    );
+    return null;
+  }
+  log.warn(
+    `The notification key, ${file}, was damaged, so a new one was made (the old file is kept as ${path.basename(aside)}). Phones and browsers sign up again by themselves the next time members open the club; until then they get no notifications.`,
+  );
+  return make();
 }
 
 const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
@@ -96,13 +146,15 @@ function vapidHeader(keys, endpoint, subject, nowSec = Math.floor(Date.now() / 1
 const publicKey = (keys) => b64u(Buffer.concat([Buffer.from([4]), unb64u(keys.jwk.x), unb64u(keys.jwk.y)]));
 
 function createPush({ db, dataDir, subject, log = console, fetchFn = (...a) => fetch(...a) }) {
-  const keys = loadKeys(dataDir);
+  const keys = loadKeys(dataDir, log); // null: notifications are off (the log said why)
+  const OFF = 'Phone notifications are off on the server. An admin can find out why in the container log.';
   // Apple wants a mailto: or https: contact; a plain http or localhost address is refused, so fall back to a mailto.
   const sub = /^https:\/\/[^/]*\.[^/]+/i.test(subject || '') ? subject : 'mailto:admin@example.com';
   let lastResult = null;
 
   const MAX_PER_MEMBER = 10;
   function save(userId, s, device = '') {
+    if (!keys) throw Object.assign(new Error(OFF), { status: 503 });
     const endpoint = String((s && s.endpoint) || '');
     const p256dh = String((s && s.keys && s.keys.p256dh) || '');
     const auth = String((s && s.keys && s.keys.auth) || '');
@@ -160,7 +212,7 @@ function createPush({ db, dataDir, subject, log = console, fetchFn = (...a) => f
   /** Notify these members on every device they turned notifications on. Never throws; returns counts. */
   async function send(userIds, msg) {
     const ids = [...new Set((userIds || []).map(Number).filter(Boolean))];
-    if (!ids.length) return { sent: 0, failed: 0, gone: 0 };
+    if (!ids.length || !keys) return { sent: 0, failed: 0, gone: 0 };
     const rows = db
       .prepare(
         `SELECT p.*, u.username FROM push_subs p JOIN users u ON u.id = p.user_id WHERE p.user_id IN (${ids.map(() => '?').join(',')})`,
@@ -187,7 +239,15 @@ function createPush({ db, dataDir, subject, log = console, fetchFn = (...a) => f
     return out;
   }
 
-  return { publicKey: () => publicKey(keys), save, remove, count, send, last: () => lastResult };
+  return {
+    publicKey: () => (keys ? publicKey(keys) : null),
+    save,
+    remove,
+    count,
+    send,
+    last: () => lastResult,
+    on: () => !!keys,
+  };
 }
 
-module.exports = { createPush, encrypt, vapidHeader, pushHostOk, publicKey };
+module.exports = { createPush, encrypt, vapidHeader, pushHostOk, publicKey, loadKeys };

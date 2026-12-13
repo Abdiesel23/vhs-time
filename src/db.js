@@ -4,18 +4,32 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
+const { openErrorMessage } = require('./db-errors');
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
-fs.mkdirSync(DATA_DIR, { recursive: true });
+const DB_FILE = path.join(DATA_DIR, 'club.db');
 
-const db = new Database(path.join(DATA_DIR, 'club.db'));
-db.pragma('journal_mode = WAL');
-db.pragma('journal_size_limit = 16777216'); // the -wal file shrinks back to 16 MB at most after a big write
-db.pragma('foreign_keys = ON');
+// Opening the database and bringing it up to date. If that fails (a folder the app may not write to, a full disk, a
+// damaged file, a share that isn't there), the app stops with a message saying which and what to do, instead of a
+// stack trace. It never repairs, deletes or replaces club.db.
+let db;
+try {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  db = new Database(DB_FILE);
+  setUp(db);
+} catch (e) {
+  console.error(openErrorMessage(e, { file: DB_FILE, dir: DATA_DIR }));
+  process.exit(1);
+}
 
-const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+function setUp(db) {
+  db.pragma('journal_mode = WAL');
+  db.pragma('journal_size_limit = 16777216'); // the -wal file shrinks back to 16 MB at most after a big write
+  db.pragma('foreign_keys = ON');
 
-db.exec(`
+  const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+
+  db.exec(`
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -114,75 +128,75 @@ CREATE TABLE IF NOT EXISTS positions (
 );
 `);
 
-// Databases made before sign-in moved to the identity provider: add the new columns, drop old invite data.
-const userCols = db
-  .prepare('PRAGMA table_info(users)')
-  .all()
-  .map((c) => c.name);
-if (!userCols.includes('oidc_sub')) db.exec('ALTER TABLE users ADD COLUMN oidc_sub TEXT');
-if (!userCols.includes('email')) db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''");
-for (const [col, ddl] of [
-  ['onboarded', 'INTEGER NOT NULL DEFAULT 0'],
-  ['notify_email', 'INTEGER NOT NULL DEFAULT 0'],
-  ['contact_email', "TEXT NOT NULL DEFAULT ''"],
-  // away mode: on a break (out of the pick rotation, no reminders) until they come back, or until away_until
-  ['away', 'INTEGER NOT NULL DEFAULT 0'],
-  ['away_until', 'TEXT'],
-]) {
-  if (!userCols.includes(col)) {
-    db.exec(`ALTER TABLE users ADD COLUMN ${col} ${ddl}`);
-    if (col === 'onboarded') db.exec('UPDATE users SET onboarded = 1'); // people who were already in the club are not asked again
+  // Databases made before sign-in moved to the identity provider: add the new columns, drop old invite data.
+  const userCols = db
+    .prepare('PRAGMA table_info(users)')
+    .all()
+    .map((c) => c.name);
+  if (!userCols.includes('oidc_sub')) db.exec('ALTER TABLE users ADD COLUMN oidc_sub TEXT');
+  if (!userCols.includes('email')) db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+  for (const [col, ddl] of [
+    ['onboarded', 'INTEGER NOT NULL DEFAULT 0'],
+    ['notify_email', 'INTEGER NOT NULL DEFAULT 0'],
+    ['contact_email', "TEXT NOT NULL DEFAULT ''"],
+    // away mode: on a break (out of the pick rotation, no reminders) until they come back, or until away_until
+    ['away', 'INTEGER NOT NULL DEFAULT 0'],
+    ['away_until', 'TEXT'],
+  ]) {
+    if (!userCols.includes(col)) {
+      db.exec(`ALTER TABLE users ADD COLUMN ${col} ${ddl}`);
+      if (col === 'onboarded') db.exec('UPDATE users SET onboarded = 1'); // people who were already in the club are not asked again
+    }
   }
-}
-const weekCols = db
-  .prepare('PRAGMA table_info(weeks)')
-  .all()
-  .map((c) => c.name);
-for (const [col, ddl] of [
-  ['picker_locked', 'INTEGER NOT NULL DEFAULT 0'],
-  ['turn_user_id', 'INTEGER'],
-  ['turn_since', 'TEXT'],
-  ['turn_notified_at', 'TEXT'],
-  ['turn_reminded_at', 'TEXT'],
-  ['watch_night', 'TEXT'],
-  ['voting_since', 'TEXT'],
-  ['vote_reminded_at', 'TEXT'],
-  ['watch_night2', 'TEXT'],
-  ['ready_at', 'TEXT'], // when the movie became ready to watch
-] /* the genre vote's own clock (re-runs restart it) */) {
-  if (!weekCols.includes(col)) db.exec(`ALTER TABLE weeks ADD COLUMN ${col} ${ddl}`);
-}
-// Automatic video preparation (see transcode.js): NULL status means "attached before this existed, plays as is".
-const movieCols = db
-  .prepare('PRAGMA table_info(movies)')
-  .all()
-  .map((c) => c.name);
-for (const [col, ddl] of [
-  ['prep_status', 'TEXT'],
-  ['prep_progress', 'REAL NOT NULL DEFAULT 0'],
-  ['prep_error', "TEXT NOT NULL DEFAULT ''"],
-  ['prep_note', "TEXT NOT NULL DEFAULT ''"],
-  ['play_file', 'TEXT'],
-  ['subs_file', 'TEXT'],
-  ['runtime', 'INTEGER'],
-  ['hls_dir', 'TEXT'],
-  ['hls_levels', 'TEXT'] /* adaptive streaming: folder (in the converted folder) and its quality levels */,
-  [
-    'fetched',
-    'INTEGER NOT NULL DEFAULT 0',
-  ] /* 1 = the app made this file itself (Radarr download or library copy), so it may replace it */,
-  [
-    'subs_note',
-    "TEXT NOT NULL DEFAULT ''",
-  ] /* where the subtitles next to the video came from (OpenSubtitles release, or an uploaded file) */,
-  ['imdb_id', 'TEXT'] /* IMDb id (tt...): how movies picked through OMDb are known; TMDB picks get it too */,
-]) {
-  if (!movieCols.includes(col)) db.exec(`ALTER TABLE movies ADD COLUMN ${col} ${ddl}`);
-}
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub)');
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_movies_imdb ON movies(imdb_id) WHERE imdb_id IS NOT NULL');
-// Phone and browser notifications: one row per device that turned them on (see push.js)
-db.exec(`CREATE TABLE IF NOT EXISTS push_subs (
+  const weekCols = db
+    .prepare('PRAGMA table_info(weeks)')
+    .all()
+    .map((c) => c.name);
+  for (const [col, ddl] of [
+    ['picker_locked', 'INTEGER NOT NULL DEFAULT 0'],
+    ['turn_user_id', 'INTEGER'],
+    ['turn_since', 'TEXT'],
+    ['turn_notified_at', 'TEXT'],
+    ['turn_reminded_at', 'TEXT'],
+    ['watch_night', 'TEXT'],
+    ['voting_since', 'TEXT'],
+    ['vote_reminded_at', 'TEXT'],
+    ['watch_night2', 'TEXT'],
+    ['ready_at', 'TEXT'], // when the movie became ready to watch
+  ] /* the genre vote's own clock (re-runs restart it) */) {
+    if (!weekCols.includes(col)) db.exec(`ALTER TABLE weeks ADD COLUMN ${col} ${ddl}`);
+  }
+  // Automatic video preparation (see transcode.js): NULL status means "attached before this existed, plays as is".
+  const movieCols = db
+    .prepare('PRAGMA table_info(movies)')
+    .all()
+    .map((c) => c.name);
+  for (const [col, ddl] of [
+    ['prep_status', 'TEXT'],
+    ['prep_progress', 'REAL NOT NULL DEFAULT 0'],
+    ['prep_error', "TEXT NOT NULL DEFAULT ''"],
+    ['prep_note', "TEXT NOT NULL DEFAULT ''"],
+    ['play_file', 'TEXT'],
+    ['subs_file', 'TEXT'],
+    ['runtime', 'INTEGER'],
+    ['hls_dir', 'TEXT'],
+    ['hls_levels', 'TEXT'] /* adaptive streaming: folder (in the converted folder) and its quality levels */,
+    [
+      'fetched',
+      'INTEGER NOT NULL DEFAULT 0',
+    ] /* 1 = the app made this file itself (Radarr download or library copy), so it may replace it */,
+    [
+      'subs_note',
+      "TEXT NOT NULL DEFAULT ''",
+    ] /* where the subtitles next to the video came from (OpenSubtitles release, or an uploaded file) */,
+    ['imdb_id', 'TEXT'] /* IMDb id (tt...): how movies picked through OMDb are known; TMDB picks get it too */,
+  ]) {
+    if (!movieCols.includes(col)) db.exec(`ALTER TABLE movies ADD COLUMN ${col} ${ddl}`);
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub)');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_movies_imdb ON movies(imdb_id) WHERE imdb_id IS NOT NULL');
+  // Phone and browser notifications: one row per device that turned them on (see push.js)
+  db.exec(`CREATE TABLE IF NOT EXISTS push_subs (
   endpoint    TEXT PRIMARY KEY,           -- the browser's push-service address
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   p256dh      TEXT NOT NULL,
@@ -191,9 +205,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS push_subs (
   created_at  TEXT NOT NULL,
   last_ok_at  TEXT
 )`);
-db.exec('CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subs(user_id)');
-// Cast to TV: short-lived passes that let a TV fetch one movie without signing in (see server.js, "Cast to TV")
-db.exec(`CREATE TABLE IF NOT EXISTS cast_passes (
+  db.exec('CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subs(user_id)');
+  // Cast to TV: short-lived passes that let a TV fetch one movie without signing in (see server.js, "Cast to TV")
+  db.exec(`CREATE TABLE IF NOT EXISTS cast_passes (
   hash        TEXT PRIMARY KEY,           -- sha256 of the pass; the pass itself is only ever in the link
   user_id     INTEGER NOT NULL,
   movie_id    INTEGER NOT NULL,
@@ -204,8 +218,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS cast_passes (
   last_used   INTEGER,
   device      TEXT NOT NULL DEFAULT ''
 )`);
-// Getting a picked movie through Radarr (see fetcher.js): one row per movie
-db.exec(`CREATE TABLE IF NOT EXISTS fetches (
+  // Getting a picked movie through Radarr (see fetcher.js): one row per movie
+  db.exec(`CREATE TABLE IF NOT EXISTS fetches (
   movie_id    INTEGER PRIMARY KEY,
   status      TEXT NOT NULL,              -- checking | copying | searching | downloading | importing | done | stopped | failed
   radarr_id   INTEGER,
@@ -222,22 +236,22 @@ db.exec(`CREATE TABLE IF NOT EXISTS fetches (
   searched_at TEXT,
   updated_at  TEXT NOT NULL
 )`);
-{
-  const fetchCols = db
-    .prepare('PRAGMA table_info(fetches)')
-    .all()
-    .map((c) => c.name);
-  if (!fetchCols.includes('search_cmd')) db.exec('ALTER TABLE fetches ADD COLUMN search_cmd INTEGER'); // Radarr's id for the last search we asked for
-}
-// Streaming history for the Streams page (see stream-history.js): data sent per day, kept 30 days
-db.exec(`CREATE TABLE IF NOT EXISTS stream_days (
+  {
+    const fetchCols = db
+      .prepare('PRAGMA table_info(fetches)')
+      .all()
+      .map((c) => c.name);
+    if (!fetchCols.includes('search_cmd')) db.exec('ALTER TABLE fetches ADD COLUMN search_cmd INTEGER'); // Radarr's id for the last search we asked for
+  }
+  // Streaming history for the Streams page (see stream-history.js): data sent per day, kept 30 days
+  db.exec(`CREATE TABLE IF NOT EXISTS stream_days (
   day         TEXT PRIMARY KEY,           -- YYYY-MM-DD in the club's time zone
   bytes       INTEGER NOT NULL DEFAULT 0,
   peak_bps    INTEGER NOT NULL DEFAULT 0, -- the day's busiest minute
   peak_at     TEXT
 )`);
-// ...and who streamed what in the current round (older rounds are cleared out)
-db.exec(`CREATE TABLE IF NOT EXISTS stream_sessions (
+  // ...and who streamed what in the current round (older rounds are cleared out)
+  db.exec(`CREATE TABLE IF NOT EXISTS stream_sessions (
   id          INTEGER PRIMARY KEY,
   stream_key  TEXT NOT NULL,              -- a hash of member, movie and device (or the TV link), to continue a session
   week_id     INTEGER,
@@ -252,9 +266,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS stream_sessions (
   last_at     TEXT NOT NULL,
   bytes       INTEGER NOT NULL DEFAULT 0
 )`);
-db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_week ON stream_sessions(week_id)');
-db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_key ON stream_sessions(stream_key, last_at)');
-db.exec('DROP TABLE IF EXISTS invites');
-db.exec("DELETE FROM settings WHERE key = 'backup.last'"); // left by the old download-style backup (removed in 1.10)
+  db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_week ON stream_sessions(week_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_stream_sessions_key ON stream_sessions(stream_key, last_at)');
+  db.exec('DROP TABLE IF EXISTS invites');
+  db.exec("DELETE FROM settings WHERE key = 'backup.last'"); // left by the old download-style backup (removed in 1.10)
+}
 
 module.exports = db;

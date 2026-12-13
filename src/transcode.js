@@ -164,6 +164,9 @@ function createTranscoder({
   limits,
   cpuThreads = 6,
   log = console,
+  stallMs = 15 * 60e3, // a conversion that neither moves forward nor writes anything for this long is stuck
+  checkMs = 30e3,
+  quietLimitMs = 30 * 60e3, // steps that don't report progress (pulling out subtitles) get this long in all
 } = {}) {
   const hwaccel = gpuKind(hwaccelIn);
   const vaFamily = hwaccel === 'qsv' || hwaccel === 'vaapi'; // Intel and AMD both work through /dev/dri
@@ -173,10 +176,72 @@ function createTranscoder({
   let chain = Promise.resolve();
   let activeId = null;
 
-  function run(bin, args, { onLine, job, env } = {}) {
+  /** Size and last-changed time of a file, or of the newest file in a folder: changes while ffmpeg writes to it. */
+  function writeStamp(p) {
+    if (!p) return '';
+    try {
+      const st = fs.statSync(p);
+      if (!st.isDirectory()) return `${st.size}:${st.mtimeMs}`;
+      let out = '';
+      for (const n of fs.readdirSync(p)) {
+        const f = fs.statSync(path.join(p, n));
+        out += `${n}:${f.size}:${f.mtimeMs};`;
+      }
+      return out;
+    } catch {
+      return ''; // not written yet
+    }
+  }
+
+  /**
+   * Runs ffmpeg (or ffprobe). The watchdog: a run that reports progress (onLine) is stopped as stuck once, for
+   * stallMs, its position in the movie hasn't moved forward AND the file or folder it writes to (watch) hasn't changed.
+   * The position alone isn't enough: at the very end ffmpeg rewrites the whole file to put its index first, which can
+   * take many minutes for a big file on a slow array while the position stays put. A slow conversion is never
+   * stopped. Runs that don't report progress get quietLimitMs in all.
+   */
+  function run(bin, args, { onLine, job, env, watch } = {}) {
     return new Promise((resolve, reject) => {
       const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
       if (job) job.child = child;
+      let settled = false;
+      let timer = null;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearInterval(timer);
+        clearTimeout(timer);
+        if (job && job.child === child) job.child = null;
+        fn(value);
+      };
+      const stop = (why) => {
+        log.warn(`${path.basename(bin)} ${why}, so it was stopped.`);
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          /* already gone */
+        }
+        finish(reject, new Error(`${path.basename(bin)} ${why}`)); // without waiting: a frozen GPU driver may never let it end
+      };
+      let lastPos = -1;
+      let lastStamp = writeStamp(watch);
+      let lastMove = Date.now();
+      if (onLine) {
+        timer = setInterval(() => {
+          const stamp = writeStamp(watch);
+          if (stamp !== lastStamp) {
+            lastStamp = stamp;
+            lastMove = Date.now();
+          }
+          if (Date.now() - lastMove >= stallMs)
+            stop(`stopped making progress for ${Math.round(stallMs / 60e3)} minutes`);
+        }, checkMs);
+      } else
+        timer = setTimeout(
+          () => stop(`was still running after ${Math.round(quietLimitMs / 60e3)} minutes`),
+          quietLimitMs,
+        );
+      if (timer.unref) timer.unref();
       let tail = '';
       let buf = '';
       child.stdout.on('data', (d) => {
@@ -184,8 +249,14 @@ function createTranscoder({
         buf += d;
         let i;
         while ((i = buf.indexOf('\n')) >= 0) {
-          onLine(buf.slice(0, i));
+          const line = buf.slice(0, i);
           buf = buf.slice(i + 1);
+          const pos = /^out_time_(?:us|ms)=(\d+)/.exec(line);
+          if (pos && Number(pos[1]) > lastPos) {
+            lastPos = Number(pos[1]);
+            lastMove = Date.now();
+          }
+          onLine(line);
         }
       });
       let head = '';
@@ -193,25 +264,22 @@ function createTranscoder({
         if (head.length < 4000) head += d;
         tail = (tail + d).slice(-1500);
       });
-      child.on('error', (e) => reject(new Error(e.code === 'ENOENT' ? `${bin} is not installed` : e.message)));
+      child.on('error', (e) => finish(reject, new Error(e.code === 'ENOENT' ? `${bin} is not installed` : e.message)));
       child.on('close', (code) => {
-        if (job) job.child = null;
-        if (code === 0) resolve();
-        else {
-          // the root cause is usually the first filter/device error, not the "Task finished" lines at the end
-          const lines = (head + '\n' + tail)
-            .split('\n')
-            .map((l) => l.trim())
-            .filter(Boolean);
-          const cause = lines.filter(
-            (l) =>
-              /libplacebo|vulkan|hwupload|hwdownload|placebo|No such filter|Error (initializing|reinitializing|while)|failed to|Failed/i.test(
-                l,
-              ) && !/Task finished|Terminating thread|Nothing was written/.test(l),
-          );
-          const msg = (cause.length ? cause.slice(0, 3) : lines.slice(-3)).join(' ');
-          reject(new Error(job && job.cancelled ? 'cancelled' : msg || `${bin} exited with code ${code}`));
-        }
+        if (code === 0) return finish(resolve);
+        // the root cause is usually the first filter/device error, not the "Task finished" lines at the end
+        const lines = (head + '\n' + tail)
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const cause = lines.filter(
+          (l) =>
+            /libplacebo|vulkan|hwupload|hwdownload|placebo|No such filter|Error (initializing|reinitializing|while)|failed to|Failed/i.test(
+              l,
+            ) && !/Task finished|Terminating thread|Nothing was written/.test(l),
+        );
+        const msg = (cause.length ? cause.slice(0, 3) : lines.slice(-3)).join(' ');
+        finish(reject, new Error(job && job.cancelled ? 'cancelled' : msg || `${bin} exited with code ${code}`));
       });
     });
   }
@@ -627,7 +695,7 @@ function createTranscoder({
         '-1',
         ...hls(`v${top}`),
       ],
-      { job, onLine: progress(0, 0.08) },
+      { job, onLine: progress(0, 0.08), watch: dir },
     );
     // 2. the smaller levels, with keyframes exactly where the top level's chunks start
     let t = 0;
@@ -695,7 +763,7 @@ function createTranscoder({
           ...hls(`v${l.label}`),
         );
       });
-      return run(ffmpeg, args, { job, onLine: progress(0.08, 0.98) });
+      return run(ffmpeg, args, { job, onLine: progress(0.08, 0.98), watch: dir });
     };
     const encode = (mode) => {
       if (mode === 'va-gpu' || mode === 'va-mixed') return encodeVa(mode);
@@ -781,7 +849,7 @@ function createTranscoder({
           ...hls(`v${l.label}`),
         );
       });
-      return run(ffmpeg, args, { job, onLine: progress(0.08, 0.98) });
+      return run(ffmpeg, args, { job, onLine: progress(0.08, 0.98), watch: dir });
     };
     const modes = hwaccel === 'nvenc' ? ['gpu', 'mixed', 'cpu'] : vaFamily ? ['va-gpu', 'va-mixed', 'cpu'] : ['cpu'];
     let lastErr = null;
@@ -888,6 +956,7 @@ function createTranscoder({
       let last = 0;
       await run(ffmpeg, buildArgs(src, tmp, p, { hw, ...p.limits, codec: info.video && info.video.codec }), {
         job,
+        watch: tmp,
         env: /^placebo/.test(String(hw)) ? vkEnv : undefined,
         onLine: (l) => {
           const m = /^out_time_(?:us|ms)=(\d+)/.exec(l);
@@ -1113,7 +1182,8 @@ function createTranscoder({
   });
 
   // buildArgs is also handed out for test/gpu-commands.test.js: it only writes the ffmpeg command, nothing runs
-  return { probe, submit, cancel, remove, status, outDir, hwaccel, buildArgs };
+  // run is handed out for test/transcode-watchdog.test.js
+  return { probe, submit, cancel, remove, status, outDir, hwaccel, buildArgs, run };
 }
 
 module.exports = { gpuKind, createTranscoder, plan, summarize };

@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { announcedTooBig, dropBody, readUpTo } = require('./read-limit');
 
 const HOSTS = [
   'image.tmdb.org', // TMDB, and Radarr's posters
@@ -64,9 +65,14 @@ function createPosterCache({ dir, fetchImpl = fetch, hosts = HOSTS }) {
       const type = String(res.headers.get('content-type') || '')
         .split(';')[0]
         .trim();
-      if (!res.ok || !TYPES[type]) throw Object.assign(new Error('No poster'), { status: 404 });
-      const body = Buffer.from(await res.arrayBuffer());
-      if (!body.length || body.length > MAX_BYTES) throw Object.assign(new Error('No poster'), { status: 404 });
+      const noPoster = () => Object.assign(new Error('No poster'), { status: 404 });
+      if (!res.ok || !TYPES[type]) {
+        dropBody(res);
+        throw noPoster();
+      }
+      if (announcedTooBig(res, MAX_BYTES)) throw noPoster(); // too big: see read-limit.js
+      const body = await readUpTo(res, MAX_BYTES);
+      if (!body || !body.length) throw noPoster();
       const file = base + TYPES[type];
       fs.writeFileSync(`${file}.part`, body);
       fs.renameSync(`${file}.part`, file);

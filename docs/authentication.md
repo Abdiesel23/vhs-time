@@ -13,7 +13,7 @@ There are two separate layers, and you can use one or both:
 
 ## At a glance
 
-In every case, `.env` needs `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ADMIN_GROUP`, the provider's redirect (callback) URL is `https://your-site/auth/callback`, and admins are the members of the `OIDC_ADMIN_GROUP` group.
+In every case, `.env` needs `PUBLIC_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_ADMIN_GROUP`, `OIDC_ISSUER` should be the provider's public `https://` address (with `http://`, sign-in isn't encrypted and every page shows a warning, so use it only for testing), the provider's redirect (callback) URL is `https://your-site/auth/callback`, and admins are the members of the `OIDC_ADMIN_GROUP` group.
 
 | Provider | Good for | Step-by-step guide |
 |---|---|---|
@@ -102,9 +102,23 @@ What members see: in My settings, the Leave section says their Authentik account
 
 These steps follow Authentik's documentation for unenrollment flows and the User Delete stage. Check the flow once with a test account before telling members about it.
 
+### Signing out
+
+By default, **Sign out** only signs you out of the club. Your sign-in provider still remembers you, so on a shared or family computer the next person who opens the club gets in as you, with no password.
+
+To sign members out of both, set `OIDC_SIGNOUT_URL` to the provider's own sign-out page. Sign out then signs them out of the club and sends them straight there:
+
+| Provider  | `OIDC_SIGNOUT_URL`                                         |
+| --------- | ---------------------------------------------------------- |
+| Authentik | `https://auth.example.com/flows/-/default/invalidation/`   |
+| Authelia  | `https://auth.example.com/logout`                          |
+| Others    | the provider's sign-out or logout page, see its own docs   |
+
+The Authentik link runs its standard sign-out, which ends the whole Authentik session (every app behind it on that browser, including a forward-auth front door). The app only sends the browser there; it never contacts it itself. Test it once: sign out, open the club again, and you should be asked for your Authentik password.
+
 ### Other Authentik notes
 
-- **Signing out of the club** doesn't sign anyone out of Authentik, and sessions re-check with Authentik every `SESSION_HOURS` (default 12). Removing someone in Authentik locks them out within that time.
+- **Signing out of the club** doesn't sign anyone out of Authentik unless `OIDC_SIGNOUT_URL` is set (see [Signing out](#signing-out)), and sessions re-check with Authentik every `SESSION_HOURS` (default 12). Removing someone in Authentik locks them out within that time.
 - **Admin changes** (adding or removing someone from `OIDC_ADMIN_GROUP`) take effect at their next sign-in.
 - **Two-factor sign-in, email codes, invitations and brute-force protection** are all set up in Authentik; the app doesn't need to know.
 

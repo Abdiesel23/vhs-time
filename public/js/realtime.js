@@ -27,12 +27,21 @@ export function connectSocket() {
       tickDeadline();
     }
   });
+  let connectedBefore = false;
   state.socket.on('connect', () => {
     if (state.party) {
       state.party.inRoom = false;
       enterRoom(state.party);
     }
+    // Back after a drop (a restart after an update, a phone switching networks): whatever changed meanwhile (a round
+    // that ended, a turn that timed out) was announced while this page wasn't listening, so catch up once. Not on the
+    // first connection: the page has only just loaded everything.
+    if (connectedBefore) refresh();
+    connectedBefore = true;
   }); // the server forgot us: rejoin in the current mode
+  state.socket.on('disconnect', () => {
+    if (state.party) state.party.inRoom = false; // out of the room until it's rejoined (see connect)
+  });
   state.socket.on('connect_error', (e) => {
     if (e && e.message === 'unauthorized') needLogin();
   });

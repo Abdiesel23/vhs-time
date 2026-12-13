@@ -49,7 +49,9 @@ setInterval(() => {
   for (const [k, v] of hits) if (v.reset < t) hits.delete(k);
 }, 60_000).unref();
 function clientIp(req) {
-  if (TRUST_PROXY && REAL_IP_HEADER) {
+  // X-Forwarded-For lists every hop, starting with whatever the visitor sent, so its first address can be anything.
+  // It's never read here: with TRUST_PROXY, Express reads it from the end, counting the proxies (req.ip below).
+  if (TRUST_PROXY && REAL_IP_HEADER && REAL_IP_HEADER !== 'x-forwarded-for') {
     const v = String(req.get(REAL_IP_HEADER) || '')
       .split(',')[0]
       .trim();
@@ -60,8 +62,29 @@ function clientIp(req) {
 // Telling visitors apart without keeping their address: a keyed hash whose key exists only while the app runs, so
 // a tag can't be turned back into an address, and nothing that holds one outlives a restart.
 const TAG_KEY = crypto.randomBytes(32);
-/** A short tag standing for the visitor's address (same address, same tag, until the app restarts). */
-const addressTag = (req) => crypto.createHmac('sha256', TAG_KEY).update(clientIp(req)).digest('hex').slice(0, 16);
+/**
+ * The network a visitor is on, for telling where a TV link or a stream is played from: an IPv4 address as it is (a
+ * home shares one), an IPv6 address by its first half (/64), the home's network. Devices pick their own IPv6 addresses
+ * inside it, and change them every few hours for privacy, so whole IPv6 addresses made one viewer look like several.
+ */
+function networkOf(ip) {
+  if (!net.isIPv6(ip)) return ip;
+  const [head, tail = ''] = ip.split('%')[0].toLowerCase().split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail ? tail.split(':') : [];
+  const full = ip.includes('::') ? [...a, ...Array(8 - a.length - b.length).fill('0'), ...b] : a;
+  return `${full
+    .slice(0, 4)
+    .map((h) => h.replace(/^0+(?=.)/, ''))
+    .join(':')}::/64`;
+}
+/** A short tag standing for the visitor's network (see networkOf): same network, same tag, until the app restarts. */
+const networkTag = (req) =>
+  crypto
+    .createHmac('sha256', TAG_KEY)
+    .update(networkOf(clientIp(req)))
+    .digest('hex')
+    .slice(0, 16);
 
 // Cloudflare's own addresses (cloudflare.com/ips): seeing one of these means the app is told about Cloudflare, not the visitor
 const CF_V4 = [
@@ -126,7 +149,8 @@ module.exports = {
   parseCookies,
   rateLimit,
   clientIp,
-  addressTag,
+  networkTag,
+  networkOf,
   cloudflareIp,
   privateIp,
   fromOurSite,

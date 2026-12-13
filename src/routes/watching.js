@@ -193,16 +193,24 @@ module.exports = function registerWatchingRoutes(ctx) {
     res.sendFile(hlsLib, { dotfiles: 'allow', headers: { 'Cache-Control': 'public, max-age=604800' } });
   });
 
+  // A poster that can't be had (not found, too big, the movie database unreachable): the "Movie poster unavailable"
+  // picture instead of a broken image. Kept by the browser for an hour only, so the real poster is tried again later.
+  const NO_POSTER = path.join(__dirname, '..', '..', 'public', 'icons', 'no-poster.svg');
+  const sendNoPoster = (res) =>
+    res.set('Cache-Control', 'private, max-age=3600').type('image/svg+xml').sendFile(NO_POSTER, { dotfiles: 'allow' });
+
   // a poster from the movie database, through the app (see posters.js)
   app.get(
     '/img/poster',
     auth,
     ah(async (req, res) => {
+      const u = String(req.query.u || '');
+      if (!posters.allowed(u)) throw new HttpError(404, 'No poster'); // not a poster address: the page never asks for one
       let p;
       try {
-        p = await posters.get(String(req.query.u || ''));
+        p = await posters.get(u);
       } catch {
-        throw new HttpError(404, 'No poster');
+        return sendNoPoster(res);
       }
       res.set('Cache-Control', 'private, max-age=2592000'); // 30 days: posters don't change
       res.type(p.type).sendFile(p.file, { dotfiles: 'allow' });
@@ -213,7 +221,7 @@ module.exports = function registerWatchingRoutes(ctx) {
     const m = movieForMedia(req);
     if (!m.used && !req.user.is_admin) throw new HttpError(404, 'No poster');
     const abs = m.poster && !/^https?:\/\//i.test(m.poster) ? mediaPath(m.poster) : null;
-    if (!abs || !isFile(abs)) throw new HttpError(404, 'No poster');
+    if (!abs || !isFile(abs)) return sendNoPoster(res);
     res.sendFile(abs, { dotfiles: 'allow', headers: { 'Cache-Control': 'private, max-age=86400' } });
   });
 

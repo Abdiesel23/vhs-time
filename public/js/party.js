@@ -102,7 +102,14 @@ export function setupParty(m, weekId) {
     e.preventDefault();
     const i = $('#chatInput');
     const t = i.value.trim();
-    if (t) state.socket.emit('chat:send', t);
+    if (!t) return;
+    // Not connected, or not back in the room yet after reconnecting: the server would drop it (and the connection
+    // would only send it once it's back, before rejoining). Keep it in the box instead of losing it.
+    if (!state.socket.connected || !p.inRoom) {
+      toast("Reconnecting... your message wasn't sent yet. Press Enter again in a moment.", 'err', 4000);
+      return;
+    }
+    state.socket.emit('chat:send', t);
     i.value = '';
   });
   enterRoom(p);

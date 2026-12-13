@@ -12,6 +12,7 @@ export const state = {
   watchWeek: null,
   party: null,
   draft: { movieId: null, rating: 0, body: '' },
+  reviewEditing: null, // the movie whose saved review is open for editing (see home.js, "Your rating")
   lib: null,
   watchMode: 'group',
   ps: { key: '', q: '', results: [], page: 0, totalPages: 0, loading: false, error: '', note: '', token: 0 },

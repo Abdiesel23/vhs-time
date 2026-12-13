@@ -5,7 +5,7 @@ import { saveInlineReview } from './reviews.js';
 import { renderAdminSettings, saveAdminSettings } from './admin-settings.js';
 import { boot } from './boot.js';
 import { $, api, localStore, renameOldKeys, toast } from './helpers.js';
-import { runSearch, snForm, tickDeadline } from './home.js';
+import { runSearch, showSavedReview, snForm, tickDeadline } from './home.js';
 import { updateInstallUI } from './install.js';
 import { installFirst } from './my-settings.js';
 import { flushPos } from './party.js';
@@ -115,13 +115,12 @@ document.addEventListener('submit', async (e) => {
   } else if (f.id === 'reviewForm') {
     e.preventDefault();
     if (!state.draft.rating) return toast('Pick a star rating first', 'err');
+    const { movieId, rating, body } = state.draft;
     try {
-      await api(`/api/movies/${state.draft.movieId}/review`, {
-        method: 'PUT',
-        body: { rating: state.draft.rating, body: state.draft.body },
-      });
-      delete reviewsCache[state.draft.movieId];
+      await api(`/api/movies/${movieId}/review`, { method: 'PUT', body: { rating, body } });
+      delete reviewsCache[movieId];
       toast('Review saved', 'ok');
+      showSavedReview(movieId, { rating, body: String(body || '').trim() }, '#rvEdit'); // read only, until Edit
       await refresh();
     } catch (er) {
       toast(er.message, 'err');
@@ -155,9 +154,17 @@ window.addEventListener('appinstalled', () => {
   updateInstallUI();
 });
 if ('serviceWorker' in navigator) {
+  // a tapped notification: go to its page, but only ever a page of this site (the exact site, not one whose address
+  // merely starts the same way, like this site's name followed by .evil.net); anything else is ignored
   navigator.serviceWorker.addEventListener('message', (e) => {
-    if (e.data && e.data.type === 'open' && typeof e.data.url === 'string' && e.data.url.startsWith(location.origin))
-      location.href = e.data.url;
+    if (!e.data || e.data.type !== 'open' || typeof e.data.url !== 'string') return;
+    let to;
+    try {
+      to = new URL(e.data.url);
+    } catch {
+      return; // not an address
+    }
+    if (to.origin === location.origin) location.href = to.href;
   });
 }
 if ('serviceWorker' in navigator && !window.__demo && /^https?:$/.test(location.protocol)) {

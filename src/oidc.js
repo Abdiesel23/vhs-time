@@ -60,10 +60,26 @@ function createOidc({
       throw new OidcError(
         `The identity provider's discovery document was not found (${res.status}). Check OIDC_ISSUER.`,
       );
-    const doc = await res.json();
+    let doc = null;
+    try {
+      doc = await res.json();
+    } catch {
+      /* handled below */
+    }
+    if (!doc || typeof doc !== 'object')
+      throw new OidcError(
+        `${url} didn't return the provider's OpenID settings (it sent something else, such as a web page or a Cloudflare check). Check OIDC_ISSUER.`,
+      );
     for (const k of ['issuer', 'authorization_endpoint', 'token_endpoint']) {
       if (!doc[k]) throw new OidcError(`The identity provider's discovery document has no ${k}`);
     }
+    // The provider must call itself by the address the app was given (OpenID Connect Discovery, section 4.3). Only a
+    // trailing slash may differ. This also catches an OIDC_ISSUER for another application before anyone signs in.
+    const bare = (s) => String(s).trim().replace(/\/+$/, '');
+    if (bare(doc.issuer) !== bare(issuer))
+      throw new OidcError(
+        `OIDC_ISSUER is ${issuer}, but the provider at that address calls itself ${doc.issuer}. Set OIDC_ISSUER to ${doc.issuer}.`,
+      );
     meta = doc;
     metaAt = Date.now();
     return meta;

@@ -1,6 +1,6 @@
 // My settings, and the first-visit cards (install, welcome, settings).
 import { state } from './state.js';
-import { $, api, esc, localStore, modal, toast } from './helpers.js';
+import { $, api, esc, everyPhrase, localStore, modal, toast } from './helpers.js';
 import { isIOS, isStandalone, updateInstallUI } from './install.js';
 import { disablePush, enablePush, pushFieldsHTML } from './notifications.js';
 import { refresh } from './realtime.js';
@@ -191,12 +191,11 @@ export function installFirst() {
   dlg.showModal();
 }
 function welcomeIntro() {
-  const days = Number(state.cfg.intervalDays) || 14;
-  const every = days === 14 ? 'two weeks' : days === 7 ? 'week' : `${days} days`;
+  const every = everyPhrase(state.cfg.intervalDays);
   const steps = [
     [
       'A new movie every ' + every,
-      `Each cycle, the whole club watches one movie. Once it's picked, everyone has ${every} to watch it, then the next cycle starts on its own.`,
+      `Each cycle, the whole club watches one movie. Once it's ready to watch, everyone has ${every} to watch it, then the next cycle starts on its own.`,
     ],
     [
       'The group picks a genre',

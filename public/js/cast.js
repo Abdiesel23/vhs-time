@@ -1,6 +1,6 @@
 // Cast to TV: Chromecast (Chrome, Edge) and AirPlay (Safari). Casting is always solo.
 import { state } from './state.js';
-import { $, api, ask, esc, post, toast } from './helpers.js';
+import { $, api, ask, esc, post, subsTrack, toast } from './helpers.js';
 import { fmtClock, sendPos, setMode } from './party.js';
 import { attachVideo, destroyHls, drawQuality } from './quality.js';
 
@@ -193,8 +193,8 @@ export async function startCast() {
       trackContentId: r.subs,
       trackContentType: 'text/vtt',
       subtype: C.TextTrackType.SUBTITLES,
-      name: 'Subtitles',
-      language: 'en',
+      name: subsTrack(m.subsLang).label,
+      language: subsTrack(m.subsLang).lang,
     });
     info.tracks = [t];
   }

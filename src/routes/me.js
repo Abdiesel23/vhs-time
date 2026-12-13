@@ -7,7 +7,7 @@ const { CLUB_TZ, LEAVE_URL } = require('../config');
 const { HttpError } = require('../web');
 
 module.exports = function registerMeRoutes(ctx) {
-  const { SESSION_COOKIE, app, auth, ok, removeMember, unlockIfPicker } = ctx;
+  const { app, auth, clearSessionCookies, ok, removeMember, unlockIfPicker } = ctx;
 
   app.put('/api/me/prefs', auth, (req, res) => {
     const b = req.body || {};
@@ -60,8 +60,7 @@ module.exports = function registerMeRoutes(ctx) {
       throw new HttpError(400, "Admins can't leave from here. Take yourself out of the admin group first.");
     removeMember(req.user);
     console.log(`${req.user.username} left the club.`);
-    res.clearCookie(SESSION_COOKIE, { path: '/' });
-    res.clearCookie('mc_session', { path: '/' });
+    clearSessionCookies(res);
     res.json({ ok: true, leaveUrl: LEAVE_URL || null });
   });
 };

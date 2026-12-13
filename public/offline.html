@@ -23,7 +23,9 @@
         height: 96px;
         border-radius: 20px;
       }
-      button {
+      .btn {
+        display: inline-block;
+        text-decoration: none;
         margin-top: 1rem;
         padding: 0.7rem 1.4rem;
         border: 0;
@@ -38,9 +40,10 @@
   <body>
     <main>
       <img src="/icons/icon-192.png" alt="" />
-      <h1>You're offline</h1>
-      <p>VHS Time needs a connection. Check your signal or Wi-Fi and try again.</p>
-      <button onclick="location.reload()">Try again</button>
+      <h1>Can't reach VHS Time right now</h1>
+      <p>Check your connection, or the club may be restarting. Try again in a moment.</p>
+      <!-- a plain link to the club, not a script: the app's security rules (kept with this page) block inline code -->
+      <a class="btn" href="/">Try again</a>
     </main>
   </body>
 </html>

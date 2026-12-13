@@ -3,9 +3,9 @@
 // subtitles, and deleting older picks' files. Everything about a round (who picks, when it opens) is in rounds.js.
 const fs = require('fs');
 const path = require('path');
-const { MEDIA_DIR, CONVERT_DIR, VIDEO_EXT, AUTO_CLEANUP, KEEP_ROUNDS } = require('./config');
+const { MEDIA_DIR, CONVERT_DIR, VIDEO_EXT, AUTO_CLEANUP, KEEP_ROUNDS, LIBRARY_DIR } = require('./config');
 const { HttpError, now } = require('./web');
-const { osHash, autoPick } = require('./subtitles');
+const { osHash, autoPick, hasTimings } = require('./subtitles');
 
 /**
  * onPlayable(movieId) is called once a movie can be played (rounds.js opens the watch room if the club is waiting on
@@ -24,10 +24,35 @@ function createVideos({
   currentWeek,
 }) {
   // ───────────────────────── Paths and how pages see a movie ─────────────────────────
+  // A file in the media folder may be a shortcut (symlink), say to a movie in the library, so where it really leads is
+  // checked too: only inside the media folder or the movie library (LIBRARY_DIR, read-only). A shortcut to anywhere
+  // else (the data folder, the key files) is treated as if the file weren't there, so it can't be attached, streamed or
+  // read as subtitles.
+  const within = (p, root) => p === root || p.startsWith(root + path.sep);
+  const realOrNull = (p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  function leadsInside(abs) {
+    // a file that isn't there yet (about to be written) is judged by the folder it would go in
+    const real =
+      realOrNull(abs) ||
+      (realOrNull(path.dirname(abs)) && path.join(realOrNull(path.dirname(abs)), path.basename(abs)));
+    if (!real) return true; // nothing there at all: nothing to follow
+    return [MEDIA_DIR, LIBRARY_DIR].some((root) => {
+      if (!root) return false;
+      const r = realOrNull(root) || path.resolve(root);
+      return within(real, r);
+    });
+  }
   function mediaPath(rel) {
     if (!rel) return null;
     const abs = path.resolve(MEDIA_DIR, rel);
     if (abs !== MEDIA_DIR && !abs.startsWith(MEDIA_DIR + path.sep)) return null;
+    if (!leadsInside(abs)) return null;
     return abs;
   }
   const isFile = (p) => {
@@ -58,6 +83,7 @@ function createVideos({
     for (const n of names) {
       const ext = path.extname(n).toLowerCase();
       if (ext !== '.srt' && ext !== '.vtt') continue;
+      if (!leadsInside(path.join(dir, n))) continue; // a shortcut out of the media folder is never read as subtitles
       const stem = n.slice(0, n.length - ext.length).toLowerCase();
       if (stem !== base && !stem.startsWith(base + '.')) continue;
       const tags = stem.slice(base.length).split('.').filter(Boolean);
@@ -80,6 +106,38 @@ function createVideos({
     return own && isFile(own) ? own : null;
   }
 
+  /**
+   * What the disk says about a movie, for pages: is its video there, does it have subtitles, are its quality levels
+   * there. Every open page asks after each change, so the answer is kept for a moment rather than looked up again for
+   * each member. It's looked up afresh when the movie's own details change (file, subtitles, quality levels,
+   * preparation), whenever pages are told something changed, and after 10 seconds in any case (for files changed on
+   * the server by hand).
+   */
+  /** The language in a subtitle file's name ("Movie.de.srt" -> "de"), or null (none in the name, or from the video). */
+  const subsLangOf = (file) => {
+    const m = /\.([a-z]{2}(?:-[a-z]{2})?)\.(srt|vtt)$/i.exec(path.basename(file));
+    return m ? m[1].toLowerCase() : null;
+  };
+  const DISK_FACTS_MS = 10e3;
+  const diskCache = new Map(); // movie id -> { key, at, facts }
+  function diskFacts(m) {
+    const key = [m.file, m.subs_file, m.hls_dir, m.hls_levels, m.prep_status, m.play_file].join('|');
+    const hit = diskCache.get(m.id);
+    if (hit && hit.key === key && Date.now() - hit.at < DISK_FACTS_MS) return hit.facts;
+    const abs = mediaPath(m.file);
+    const subs = findSubs(m);
+    const facts = {
+      fileThere: !!abs && isFile(abs),
+      hasSubs: !!subs,
+      subsLang: subs ? subsLangOf(subs) : null,
+      hlsMaster: !!m.hls_dir && isFile(path.join(CONVERT_DIR, m.hls_dir, 'master.m3u8')),
+    };
+    if (diskCache.size > 50) diskCache.clear(); // only a few movies are ever shown at once
+    diskCache.set(m.id, { key, at: Date.now(), facts });
+    return facts;
+  }
+  const forgetDiskFacts = () => diskCache.clear();
+
   const posterUrl = (m) => {
     if (!m.poster) return null;
     return /^https?:\/\//i.test(m.poster) ? posters.local(m.poster) : `/poster/${m.id}`;
@@ -101,7 +159,8 @@ function createVideos({
       description: m.description,
       posterUrl: posterUrl(m),
       hasFile: !!m.file,
-      hasSubs: !!findSubs(m),
+      hasSubs: diskFacts(m).hasSubs,
+      subsLang: diskFacts(m).subsLang, // for the player's and the TV's subtitle label
       prep: prepView(m),
       hls: hlsView(m),
     };
@@ -114,7 +173,7 @@ function createVideos({
     } catch {
       /* none */
     }
-    if (!levels.length || !isFile(path.join(CONVERT_DIR, m.hls_dir, 'master.m3u8'))) return null;
+    if (!levels.length || !diskFacts(m).hlsMaster) return null;
     return { url: `/hls/${m.id}/master.m3u8`, levels: levels.map((l) => l.label) };
   }
 
@@ -271,6 +330,40 @@ function createVideos({
   // ───────────────────────── Automatic cleanup ─────────────────────────
   // Only the current and the previous round's movie keep their files.
   const cleanupWarned = new Set();
+  const UNUSED_LIMIT = 20;
+  /**
+   * Video files in the media folder that no club movie is attached to, counted no further than just past limit (so a
+   * big library costs little to check). Shortcuts aren't followed.
+   */
+  function unusedVideos(limit) {
+    const used = new Set(
+      db
+        .prepare('SELECT file FROM movies WHERE file IS NOT NULL')
+        .all()
+        .map((r) => r.file),
+    );
+    let n = 0;
+    const stack = [[MEDIA_DIR, 0]];
+    while (stack.length) {
+      const [dir, depth] = stack.pop();
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const e of entries) {
+        const abs = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (depth < 8) stack.push([abs, depth + 1]);
+        } else if (e.isFile() && VIDEO_EXT.has(path.extname(e.name).toLowerCase())) {
+          const rel = path.relative(MEDIA_DIR, abs).split(path.sep).join('/');
+          if (!used.has(rel) && ++n > limit) return n;
+        }
+      }
+    }
+    return n;
+  }
   const cleanupStatus = { last: null }; // { at, removed } of the last cleanup, for the status card
 
   /**
@@ -284,6 +377,17 @@ function createVideos({
       sweepConverted(); // leftovers go even when old movies are kept
       return removed;
     }
+    // A media folder full of videos the club isn't using looks like someone's main movie library (a club folder only
+    // holds this round's and last round's movies, plus a few waiting to be attached). Then originals attached by hand
+    // are never deleted (they'd be gone from that library), only the app's own copies and what it downloaded or copied
+    // in itself. The movie's link to the file is still cleared.
+    const sharedMedia = unusedVideos(UNUSED_LIMIT) > UNUSED_LIMIT;
+    if (sharedMedia && !cleanupWarned.has('shared'))
+      console.warn(
+        `The media folder looks shared with your main library (more than ${UNUSED_LIMIT} videos the club isn't using), so cleanup doesn't delete movies attached by hand. Give the club its own media folder.`,
+      );
+    if (sharedMedia) cleanupWarned.add('shared');
+    else cleanupWarned.delete('shared');
     try {
       // the current round and the one before it (by default): a new round that has no pick yet still counts as one,
       // so last round's movie stays until this round ends, and the one before that goes as soon as this round starts
@@ -296,7 +400,8 @@ function createVideos({
       );
       for (const m of db.prepare('SELECT * FROM movies WHERE file IS NOT NULL AND used = 1').all()) {
         if (keep.has(m.id)) continue;
-        const abs = mediaPath(m.file);
+        const keepOriginal = sharedMedia && !m.fetched; // attached by hand from what looks like the main library
+        const abs = keepOriginal ? null : mediaPath(m.file);
         transcoder.cancel(m.id);
         if (abs && isFile(abs)) {
           try {
@@ -340,7 +445,7 @@ function createVideos({
     } catch (e) {
       console.error('Cleanup of old movies failed:', e.message);
     }
-    cleanupStatus.last = { at: new Date().toISOString(), removed };
+    cleanupStatus.last = { at: new Date().toISOString(), removed, sharedMedia };
     if (removed.length) {
       console.log(`Removed the files of older movies: ${removed.join(', ')}`);
       broadcastState();
@@ -440,7 +545,7 @@ function createVideos({
       const d = await subtitles.download(pick.fileId);
       const m = getMovie(id);
       if (!m || !m.file || findSubs(m)) return; // someone added subtitles in the meantime
-      if (!d.buf.toString('latin1').includes('-->')) throw new Error("the download wasn't a subtitle file");
+      if (!hasTimings(d.buf)) throw new Error("the download wasn't a subtitle file");
       saveSubs(m, d.buf, { ext: '.srt', lang: 'en', note: `OpenSubtitles (automatic): ${pick.release}` });
       record('added', pick.reason);
       console.log(`Automatic subtitles for ${m.title}: added ${pick.release} (${pick.reason})`);
@@ -464,15 +569,19 @@ function createVideos({
     const f = findSubs(m);
     if (!f) return null;
     const buf = fs.readFileSync(f);
-    if (f.toLowerCase().endsWith('.vtt')) return buf.toString('utf8');
+    // UTF-16 files (some Windows tools save them so) start with a marker saying which way round: read them as such
+    const utf16 =
+      buf[0] === 0xff && buf[1] === 0xfe ? 'utf-16le' : buf[0] === 0xfe && buf[1] === 0xff ? 'utf-16be' : null;
+    let text = utf16 ? new TextDecoder(utf16).decode(buf) : buf.toString('utf8');
+    if (f.toLowerCase().endsWith('.vtt')) return text.replace(/^\ufeff/, '');
     // many .srt files are saved in Windows encoding rather than UTF-8: fall back so accents don't turn into junk
-    let text = buf.toString('utf8');
-    if (text.includes('\ufffd')) text = new TextDecoder('windows-1252').decode(buf);
+    if (!utf16 && text.includes('\ufffd')) text = new TextDecoder('windows-1252').decode(buf);
     const srt = text.replace(/^\ufeff/, '').replace(/\r+/g, '');
     return 'WEBVTT\n\n' + srt.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
   }
 
   return {
+    leadsInside,
     attachFile,
     cleanupOldMovies,
     cleanupStatus,
@@ -486,6 +595,8 @@ function createVideos({
     isReady,
     mediaPath,
     movieView,
+    diskFacts,
+    forgetDiskFacts,
     posterUrl,
     prepareMovie,
     prepView,

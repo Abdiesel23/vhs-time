@@ -2,14 +2,12 @@
 // Cast to TV (Chromecast and AirPlay).
 const db = require('../db');
 const crypto = require('crypto');
-const path = require('path');
-const { CONVERT_DIR, PUBLIC_URL } = require('../config');
-const { HttpError, addressTag, now, rateLimit, sha } = require('../web');
+const { PUBLIC_URL } = require('../config');
+const { HttpError, networkTag, now, rateLimit, sha } = require('../web');
 const { meterResponse } = require('../stream-meter');
 
 module.exports = function registerCastRoutes(ctx) {
   const {
-    HLS_TYPES,
     adminOnly,
     app,
     auth,
@@ -116,17 +114,19 @@ module.exports = function registerCastRoutes(ctx) {
       const gone = () => res.status(404).type('text/plain').send('Not found');
       const pass = String(req.params.pass),
         name = String(req.params.name);
-      if (!/^[A-Za-z0-9_-]{40,64}$/.test(pass) || !/^[\w-]+\.(m3u8|mp4|vtt)$/.test(name)) return gone();
+      // a TV is only ever given the prepared MP4 and the subtitles, so those are all a link opens
+      if (!/^[A-Za-z0-9_-]{40,64}$/.test(pass) || !['video.mp4', 'subs.vtt'].includes(name)) return gone();
       const c = db
         .prepare('SELECT c.*, u.id uid FROM cast_passes c JOIN users u ON u.id = c.user_id WHERE c.hash = ?')
         .get(sha(pass));
       if (!c || c.revoked || c.expires_at < Date.now()) return gone();
       const m = castableMovie(c.movie_id); // the movie still has to be one the club can watch (cleanup ends every pass for it)
       if (!m) return gone();
-      // A link works from at most CAST_MAX_IPS places. Places are counted in memory by a tag (see addressTag), so no
-      // address is ever saved; a restart starts the count again.
+      // A link works from at most CAST_MAX_IPS places. A place is a home's network (its IPv4 address, or its IPv6 /64:
+      // see networkOf), so a TV using both, or changing its IPv6 address, is still one home. Places are counted in
+      // memory by a tag, so no address is ever saved; a restart starts the count again.
       const places = castPlaces.get(c.hash) || new Set();
-      places.add(addressTag(req));
+      places.add(networkTag(req));
       castPlaces.set(c.hash, places);
       if (places.size > CAST_MAX_IPS) {
         db.prepare('UPDATE cast_passes SET revoked = 1 WHERE hash = ?').run(c.hash);
@@ -147,7 +147,7 @@ module.exports = function registerCastRoutes(ctx) {
           title: m.title,
           kind: 'tv',
           device: c.device || 'TV',
-          quality: name === 'video.mp4' ? 'single file' : name.replace(/^v(\d+)\.mp4$/, '$1p'),
+          quality: 'single file',
         });
       }
       if (name === 'subs.vtt') {
@@ -160,11 +160,7 @@ module.exports = function registerCastRoutes(ctx) {
           ? res.sendFile(abs, { acceptRanges: true, dotfiles: 'allow', headers: noStore })
           : gone();
       }
-      if (!m.hls_dir) return gone();
-      const abs = path.join(CONVERT_DIR, m.hls_dir, name);
-      if (!isFile(abs)) return gone();
-      res.type(HLS_TYPES[path.extname(name)]);
-      res.sendFile(abs, { acceptRanges: true, dotfiles: 'allow', headers: noStore });
+      return gone();
     },
   );
 };

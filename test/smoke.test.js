@@ -8,8 +8,8 @@ const { call, addUser } = require('./helpers/harness');
   assert.equal((await call(admin, 'GET', '/api/state')).status, 200);
   assert.equal((await call(null, 'GET', '/api/state')).status, 401);
   assert.equal((await call(member, 'GET', '/api/movies')).status, 403);
-  // sessions from before 1.2 used the cookie name mc_session, and still work
-  assert.equal((await call({ ...member, cookieName: 'mc_session' }, 'GET', '/api/state')).status, 200);
+  // the cookie name from before 1.2 (mc_session) is no longer read (see session-cookie.test.js)
+  assert.equal((await call({ ...member, cookieName: 'mc_session' }, 'GET', '/api/state')).status, 401);
   const settings = (await call(admin, 'GET', '/api/admin/settings')).body;
   for (const k of ['mail', 'timing', 'video', 'radarr', 'subtitles', 'movieInfo', 'notifyEvents'])
     assert.ok(k in settings, k);

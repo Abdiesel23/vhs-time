@@ -1,6 +1,6 @@
 // The Library: what members can watch, and the admin's list of every movie.
 import { state } from './state.js';
-import { api, esc, plural, posterHTML, view } from './helpers.js';
+import { api, esc, plural, posterHTML, thumbHTML, view } from './helpers.js';
 import { prepBadge, runtimeBadge } from './home.js';
 import { availabilityText } from './watch.js';
 
@@ -39,7 +39,7 @@ async function renderMemberLibrary() {
       </div>`;
   view.innerHTML = `
       <div class="weekhead"><h2>Library</h2></div>
-      <p class="muted">The current movie and last round's movie can be watched here. Older movies are removed to free up space, but you can still rate and review them under Reviews.</p>
+      <p class="muted">The current movie and last round's movie can be watched here. ${state.cfg.keepRounds ? 'Older movies are removed to free up space, but you can still rate and review them under Reviews.' : 'You can rate and review older ones under Reviews.'}</p>
       <div class="card lib">
         ${cur ? item(cur.movie, `<div class="muted small">This round's movie</div>`, cur.status === 'watching' ? '<a class="btn sm primary" href="#/watch">Watch</a>' : '<span class="badge">Coming soon</span>') : ''}
         ${rows
@@ -56,8 +56,6 @@ async function renderMemberLibrary() {
         ${!cur && !rows.length ? '<p class="muted">Nothing here yet. Movies show up as the club picks them.</p>' : ''}
       </div>`;
 }
-const thumbHTML = (m) =>
-  m.posterUrl ? `<img class="thumb" src="${esc(m.posterUrl)}" alt="" loading="lazy">` : '<div class="thumb"></div>';
 // an older pick whose file was cleaned up (the current pick, still waiting for its file, is not that)
 const removedFile = (m) =>
   !m.file &&
@@ -80,7 +78,7 @@ function drawLibrary() {
             <tr>
               <td>${thumbHTML(m)}</td>
               <td><b>${esc(m.title)}</b> <span class="muted">${m.year || ''}</span></td>
-              <td>${m.file ? `<span class="small">${esc(m.file)}</span>` : removedFile(m) ? '<span class="badge">file removed to save space</span>' : '<span class="badge accent">needs a file</span>'}
+              <td>${m.file ? `<span class="small">${esc(m.file)}</span>` : removedFile(m) ? '<span class="badge" title="Cleanup let this older movie\'s file go. It\'s deleted from a club-only media folder, and only unlinked from one that looks like your main library (see the status card).">older movie, file no longer used</span>' : '<span class="badge accent">needs a file</span>'}
                 ${m.file && !m.fileExists ? '<span class="badge text-danger">file missing</span>' : m.file ? prepBadge(m.prep, '') : ''}
                 ${m.prep && m.prep.status === 'failed' ? `<div class="small error">${esc(m.prep.error)}</div>` : ''}
                 ${m.subs ? `<div class="small muted">${m.subs.has ? `Subtitles: ${m.subs.source === 'embedded' ? 'from inside the video' : esc(m.subs.note || m.subs.name || 'file next to the video')}` : `No subtitles${m.subs.auto ? ` (${esc(m.subs.auto.toLowerCase())})` : ''}`}</div>` : ''}</td>

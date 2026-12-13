@@ -1,6 +1,6 @@
 // Minimal service worker: makes VHS Time installable and shows a friendly page when the phone is offline.
 // It never caches the app, the API or videos, so updates and streaming always come straight from the server.
-const CACHE = 'vhs-offline-v1';
+const CACHE = 'vhs-offline-v2'; // a new name when the offline page changes, so devices pick up the new one
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -48,7 +48,15 @@ self.addEventListener('push', (e) => {
 // Tapping a notification opens the club (or brings an open tab forward) on the right page.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
+  // only ever a page of this site: an address elsewhere opens the club's home page instead
+  let to = new URL('/', self.location.origin);
+  try {
+    const want = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin);
+    if (want.origin === self.location.origin) to = want;
+  } catch {
+    /* not an address */
+  }
+  const url = to.href;
   e.waitUntil(
     (async () => {
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

@@ -91,6 +91,7 @@ test('a backup that fails, or is cut off by a restart, never looks finished', ()
   const failing = createBackups({
     db: {
       prepare: () => ({
+        all: () => [{ quick_check: 'ok' }], // healthy: it's the copy itself that fails
         run: () => {
           throw new Error('disk full');
         },
@@ -123,7 +124,7 @@ test('backups refuse to live where the app deletes files on its own', () => {
 
 test('newest first, even past ten in one second or across days, and a new one is never the one removed', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-'));
-  let now = new Date(2026, 11, 7, 21, 0, 0);
+  let now = new Date(Date.UTC(2026, 11, 7, 21, 0, 0)); // named by the club's clock: UTC here (no CLUB_TIMEZONE)
   const b = createBackups({ db, dataDir: DATA, backupDir: dir, maxCount: 3, clock: () => now });
   const made = [];
   for (let i = 0; i < 12; i++) made.push(b.make().backup.name); // all in the same second
@@ -131,7 +132,7 @@ test('newest first, even past ten in one second or across days, and a new one is
     b.list().map((x) => x.name),
     ['vhs-time-2026-12-07-210000-12', 'vhs-time-2026-12-07-210000-11', 'vhs-time-2026-12-07-210000-10'],
   );
-  now = new Date(2026, 11, 8, 9, 5, 7); // next day, no number
+  now = new Date(Date.UTC(2026, 11, 8, 9, 5, 7)); // next day, no number
   const next = b.make().backup.name;
   assert.equal(next, 'vhs-time-2026-12-08-090507');
   assert.equal(b.list()[0].name, next);

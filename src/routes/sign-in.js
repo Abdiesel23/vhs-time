@@ -6,7 +6,8 @@ const { ah, httpStatus, parseCookies, rateLimit, sha } = require('../web');
 const { NotAllowed, createRefusalLog } = require('../members');
 
 module.exports = function registerSignInRoutes(ctx) {
-  const { SESSION_COOKIE, app, broadcastState, createSession, io, memberStore, oidc, reconcile, sessionToken } = ctx;
+  const { app, broadcastState, clearSessionCookies, createSession, io, memberStore, oidc, reconcile, sessionToken } =
+    ctx;
 
   const pendingLogins = new Map(); // state -> { nonce, verifier, exp }
   const logRefusal = createRefusalLog(); // the last 20 refused addresses, each logged at most once a day
@@ -24,6 +25,12 @@ module.exports = function registerSignInRoutes(ctx) {
 <p><a class="btn primary" href="/auth/login">Try again</a></p></div></main></body></html>`);
   }
 
+  const ADMIN_HINT = 'If you run this club, the container log says why.';
+  // Text from outside (a link, the provider) on one line, so it can't fake extra lines in the log.
+  const oneLine = (t) =>
+    String(t)
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .slice(0, 200);
   const escHtml = (t) =>
     String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
@@ -44,12 +51,7 @@ module.exports = function registerSignInRoutes(ctx) {
         res.redirect(b.url);
       } catch (e) {
         console.error('Sign-in start failed:', e.message);
-        authPage(
-          res,
-          502,
-          `Can't reach ${PROVIDER_NAME}`,
-          e.expose ? e.message : 'Something went wrong starting sign-in.',
-        );
+        authPage(res, 502, `Can't reach ${PROVIDER_NAME}`, `Sign-in isn't working right now. ${ADMIN_HINT}`);
       }
     }),
   );
@@ -61,7 +63,18 @@ module.exports = function registerSignInRoutes(ctx) {
       const { code, state, error, error_description: desc } = req.query;
       const cookieState = parseCookies(req.headers.cookie).mc_oidc;
       res.clearCookie('mc_oidc', { path: '/auth' });
-      if (error) return authPage(res, 403, 'Sign-in was not completed', String(desc || error).slice(0, 200));
+      if (error) {
+        // The provider's own words go to the log, not the page: text in the link could be written by anyone.
+        console.warn(`${PROVIDER_NAME} sent the sign-in back unfinished: ${oneLine(desc || error)}`);
+        return authPage(
+          res,
+          403,
+          'Sign-in was not completed',
+          error === 'access_denied'
+            ? `Sign-in was cancelled, or your ${PROVIDER_NAME} account doesn't have access to this club.`
+            : `${PROVIDER_NAME} didn't finish the sign-in. ${ADMIN_HINT}`,
+        );
+      }
       const p = typeof state === 'string' ? pendingLogins.get(state) : null;
       if (p) pendingLogins.delete(state);
       if (!code || !p || p.exp < Date.now() || cookieState !== state) {
@@ -91,7 +104,7 @@ module.exports = function registerSignInRoutes(ctx) {
           return authPage(res, 403, 'Invite only', e.message);
         }
         console.error('Sign-in failed:', e.message);
-        authPage(res, e.status || 502, 'Sign-in failed', e.expose ? e.message : 'Something went wrong. Try again.');
+        authPage(res, e.status || 502, 'Sign-in failed', `Something went wrong. Try again in a moment. ${ADMIN_HINT}`);
       }
     }),
   );
@@ -102,8 +115,7 @@ module.exports = function registerSignInRoutes(ctx) {
       db.prepare('DELETE FROM sessions WHERE token = ?').run(sha(token));
       for (const s of io.sockets.sockets.values()) if (s.data.token === token) s.disconnect(true); // and its live connections
     }
-    res.clearCookie(SESSION_COOKIE, { path: '/' });
-    res.clearCookie('mc_session', { path: '/' });
+    clearSessionCookies(res);
     res.json({ ok: true });
   });
 };

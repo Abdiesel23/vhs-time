@@ -5,7 +5,6 @@ const fs = require('fs'),
   os = require('os'),
   path = require('path'),
   crypto = require('crypto');
-const { DatabaseSync } = require('node:sqlite');
 const ROOT = path.resolve(__dirname, '..', '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vhs-'));
 Object.assign(process.env, {
@@ -22,62 +21,7 @@ Object.assign(process.env, {
 });
 fs.mkdirSync(process.env.MEDIA_DIR, { recursive: true });
 
-// better-sqlite3 on top of node:sqlite
-class Stmt {
-  constructor(s) {
-    this.s = s;
-  }
-  fix(a) {
-    return a.map((v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v));
-  }
-  get(...a) {
-    const r = this.s.get(...this.fix(a));
-    return r ? { ...r } : undefined;
-  }
-  all(...a) {
-    return this.s.all(...this.fix(a)).map((r) => ({ ...r }));
-  }
-  run(...a) {
-    const r = this.s.run(...this.fix(a));
-    return { changes: Number(r.changes), lastInsertRowid: Number(r.lastInsertRowid) };
-  }
-}
-class Database {
-  constructor(file) {
-    this.d = new DatabaseSync(file);
-  }
-  pragma(p) {
-    try {
-      return this.d.prepare(`PRAGMA ${p}`).all();
-    } catch {
-      this.d.exec(`PRAGMA ${p}`);
-      return [];
-    }
-  }
-  exec(sql) {
-    this.d.exec(sql);
-    return this;
-  }
-  prepare(sql) {
-    return new Stmt(this.d.prepare(sql));
-  }
-  transaction(fn) {
-    return (...a) => {
-      this.d.exec('BEGIN');
-      try {
-        const r = fn(...a);
-        this.d.exec('COMMIT');
-        return r;
-      } catch (e) {
-        this.d.exec('ROLLBACK');
-        throw e;
-      }
-    };
-  }
-  close() {
-    this.d.close();
-  }
-}
+const { Database } = require('./sqlite-standin'); // better-sqlite3 on top of node:sqlite
 
 // express
 const routes = [];
@@ -123,7 +67,14 @@ function express() {
   });
   return app;
 }
-express.json = () => (req, res, next) => next();
+// Bodies arrive already read; each place one would be read is recorded, with its size limit (see bodyReads).
+const bodyReads = [];
+express.json =
+  (opts = {}) =>
+  (req, res, next) => {
+    bodyReads.push({ path: req.path, limit: opts.limit });
+    next();
+  };
 express.static = () => (req, res, next) => next();
 express.urlencoded = express.json;
 class FakeIO {
@@ -266,10 +217,12 @@ function call(user, method, url, body, extraHeaders) {
         out.headers.location = u;
         finish();
       },
-      cookie() {
+      cookie(name, value, opts) {
+        (out.cookies = out.cookies || []).push({ name, value, opts });
         return this;
       },
-      clearCookie() {
+      clearCookie(name, opts) {
+        (out.cleared = out.cleared || []).push({ name, opts });
         return this;
       },
       sendFile(f) {
@@ -321,4 +274,4 @@ function call(user, method, url, body, extraHeaders) {
 }
 /** Runs every repeating job the server set up with this period now, as if that much time had passed (e.g. tick(60_000)). */
 const tick = (ms) => Promise.all(intervals.filter((i) => i.ms === ms).map((i) => i.fn()));
-module.exports = { call, addUser, db, sent, tmp, ROOT, routes, tick };
+module.exports = { call, addUser, db, sent, tmp, ROOT, routes, tick, bodyReads };

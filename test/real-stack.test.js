@@ -57,7 +57,7 @@ test(
       MEDIA_DIR: path.join(tmp, 'media'),
       LIBRARY_DIR: path.join(tmp, 'library'),
       PUBLIC_URL: base,
-      OIDC_ISSUER: 'http://127.0.0.1:9/', // never contacted: nobody signs in through it here
+      OIDC_ISSUER: 'https://127.0.0.1:9/', // never contacted: nobody signs in through it here
       OIDC_CLIENT_ID: 'test',
       OIDC_CLIENT_SECRET: 'test',
       OIDC_ADMIN_GROUP: 'admins',

@@ -9,6 +9,59 @@ const ROOT = path.resolve(__dirname, '..');
 const { toolEnv } = require(path.join(ROOT, 'src', 'tool-env.js'));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-env-'));
 
+test('secrets under other names, and personal details, are hidden too', () => {
+  const hidden = {
+    SMTP_PASS: 'p',
+    SOME_PRIVATE_THING: 'p',
+    CLOUD_CREDENTIALS: 'p',
+    PROXY_AUTH: 'p',
+    SESSION_COOKIE_VALUE: 'p',
+    VAULT_PASSPHRASE: 'p',
+    SMTP_PASSWORD_FILE: '/run/secrets/x',
+    ADMIN_EMAILS: 'ann@example.com',
+    ALLOWED_EMAILS: 'bo@example.com',
+    SMTP_USER: 'club@example.com',
+    OPENSUBTITLES_USERNAME: 'ann',
+    RADARR_URL: 'http://192.168.1.10:7878',
+  };
+  const kept = {
+    USER: 'nobody',
+    HOME: '/home/node',
+    TZ: 'America/New_York',
+    NVIDIA_VISIBLE_DEVICES: 'all',
+    __NV_PRIME_RENDER_OFFLOAD: '1',
+    LIBVA_DRIVERS_PATH: '/usr/lib/dri',
+    VK_ICD_FILENAMES: '/x.json',
+    FFMPEG_HWACCEL: 'nvenc',
+  };
+  Object.assign(process.env, hidden, kept);
+  try {
+    const env = toolEnv();
+    for (const k of Object.keys(hidden)) assert.equal(env[k], undefined, `${k} hidden`);
+    for (const [k, v] of Object.entries(kept)) assert.equal(env[k], v, `${k} kept`);
+  } finally {
+    for (const k of [...Object.keys(hidden), ...Object.keys(kept)])
+      if (k !== 'USER' && k !== 'HOME') delete process.env[k];
+  }
+});
+
+test('every setting the app documents that holds a secret or personal detail is hidden', () => {
+  const names = new Set();
+  for (const m of fs.readFileSync(path.join(ROOT, '.env.example'), 'utf8').matchAll(/^#? ?([A-Z][A-Z0-9_]+)=/gm))
+    names.add(m[1]);
+  for (const m of fs
+    .readFileSync(path.join(ROOT, 'templates', 'vhs-time.xml'), 'utf8')
+    .matchAll(/Target="([A-Z][A-Z0-9_]+)"/g))
+    names.add(m[1]);
+  const sensitive = [...names].filter((n) =>
+    /SECRET|PASSWORD|API_KEY|WEBHOOK|SETTINGS_KEY|EMAILS|_USER|USERNAME|RADARR_URL/.test(n),
+  );
+  assert.ok(sensitive.length >= 12, sensitive.join(' '));
+  for (const n of sensitive) process.env[n] = 'x';
+  const env = toolEnv();
+  for (const n of sensitive) assert.equal(env[n], undefined, `${n} reaches ffmpeg`);
+});
+
 test('ffmpeg and ffprobe get no secrets, but keep everything else', async () => {
   Object.assign(process.env, {
     OIDC_CLIENT_SECRET: 'oidc-secret',

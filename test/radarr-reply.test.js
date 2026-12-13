@@ -28,10 +28,7 @@ test('a web page instead of Radarr: a clear error, and the status says so', asyn
   const r = radarrWith(reply(200, page, { redirected: true }));
   await assert.rejects(r.call('GET', '/system/status'), (e) => {
     assert.ok(e instanceof RadarrError);
-    assert.match(
-      e.message,
-      /answered, but not the way Radarr does \(it sent us to another page, perhaps a sign-in page\)/,
-    );
+    assert.match(e.message, /answered, but not the way Radarr does\./);
     assert.match(e.message, /not one that goes through Authentik/);
     assert.doesNotMatch(e.message, /Unexpected token/);
     return true;

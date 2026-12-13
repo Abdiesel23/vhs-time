@@ -4,7 +4,7 @@ process.env.LEAVE_URL = 'https://auth.example.com/if/flow/vhs-time-leave/';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const { call, addUser, db, ROOT } = require('./helpers/harness');
 
 const ann = addUser('Ann', { admin: true });
@@ -57,9 +57,9 @@ test("a member leaves in the middle of their turn: their data goes, the turn mov
   assert.equal((await call(bo, 'GET', '/api/state')).status, 401, 'signed out');
 });
 
-test('without LEAVE_URL (or with something that is not a web address), leaving just leaves', () => {
-  for (const v of ['', 'javascript:alert(1)', 'auth.example.com/x', 'https://']) {
-    const out = execFileSync(
+test('without LEAVE_URL, leaving just leaves; something that is not a web address stops the app instead', () => {
+  const run = (v) =>
+    spawnSync(
       process.execPath,
       ['-e', `console.log(JSON.stringify(require(${JSON.stringify(path.join(ROOT, 'src', 'config.js'))}).LEAVE_URL))`],
       {
@@ -72,9 +72,15 @@ test('without LEAVE_URL (or with something that is not a web address), leaving j
           OIDC_ADMIN_GROUP: 'g',
           LEAVE_URL: v,
         },
+        encoding: 'utf8',
       },
     );
-    assert.equal(JSON.parse(String(out)), '', JSON.stringify(v));
+  assert.equal(JSON.parse(run('').stdout), '');
+  // never used as a link, and never quietly dropped either (see config-values.test.js)
+  for (const v of ['javascript:alert(1)', 'auth.example.com/x', 'https://']) {
+    const r = run(v);
+    assert.notEqual(r.status, 0, JSON.stringify(v));
+    assert.match(r.stderr, /LEAVE_URL must be a web address/);
   }
 });
 

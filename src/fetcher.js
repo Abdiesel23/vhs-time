@@ -18,6 +18,17 @@ const { Transform } = require('node:stream');
 const ACTIVE = ['checking', 'copying', 'searching', 'downloading', 'importing'];
 const SUB_EXT = new Set(['.srt', '.vtt']);
 const HOUR = 3600e3;
+const SPARE_BYTES = 2e9; // left free on the media folder's disk after a library copy
+const gb = (n) => (n / 1e9).toFixed(1);
+/** Free space on the disk holding this folder, or Infinity if it can't be told. */
+function freeBytes(dir) {
+  try {
+    const st = fs.statfsSync(dir);
+    return Number(st.bavail) * Number(st.bsize);
+  } catch {
+    return Infinity;
+  }
+}
 
 function createFetcher({
   db,
@@ -30,6 +41,7 @@ function createFetcher({
   notifyAdmins = () => {},
   log = console,
   now = () => Date.now(),
+  freeSpace = freeBytes,
 }) {
   const copies = new Map(); // movieId -> AbortController for a copy in progress
   let lastRefresh = 0;
@@ -271,8 +283,18 @@ function createFetcher({
     const ac = new AbortController();
     copies.set(movieId, ac);
     try {
+      const have = isFile(dest) && fs.statSync(dest).size === size;
+      // room for the movie plus some to spare, so a big copy never fills the disk (other apps may share it)
+      const free = have ? Infinity : freeSpace(mediaDir);
+      if (free < size + SPARE_BYTES) {
+        copies.delete(movieId);
+        return fail(
+          movieId,
+          `Not enough free space in the media folder to copy "${m.title}": it needs ${gb(size + SPARE_BYTES)} GB (${gb(size)} GB plus ${gb(SPARE_BYTES)} GB to spare) and ${gb(free)} GB is free. Free up space, then press Try again.`,
+        );
+      }
       fs.mkdirSync(dir, { recursive: true });
-      if (!(isFile(dest) && fs.statSync(dest).size === size)) {
+      if (!have) {
         const part = dest + '.part';
         let done = 0,
           lastSave = 0;
@@ -503,8 +525,12 @@ function createFetcher({
     }
   }
 
-  /** Stop getting this movie (a file was attached by hand, the pick changed, or an admin pressed Stop). */
-  async function stop(movieId, { forget = false } = {}) {
+  /**
+   * Stop getting this movie (a file was attached by hand, the pick changed, or an admin pressed Stop). keepFiles: a file
+   * was attached by hand, maybe from Radarr's own folder for this movie (say after a stuck import), so Radarr must not
+   * delete anything there.
+   */
+  async function stop(movieId, { forget = false, keepFiles = false } = {}) {
     const f = row(movieId);
     const ac = copies.get(movieId);
     if (ac) {
@@ -514,7 +540,7 @@ function createFetcher({
     if (f && f.owned && f.radarr_id && f.status !== 'done') {
       try {
         for (const item of (await radarr.queue(f.radarr_id)) || []) await radarr.dropFromQueue(item.id, false);
-        await radarr.remove(f.radarr_id, true); // only ever files in the VHS Time folder: this movie was added there by us
+        await radarr.remove(f.radarr_id, !keepFiles); // only ever files in the VHS Time folder: this movie was added there by us
       } catch (e) {
         if (e.status !== 404) log.warn(`Radarr: could not cancel the download: ${e.message}`);
       }

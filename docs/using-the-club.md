@@ -28,8 +28,8 @@ A round is one movie. Every step runs on its own clock, so the club keeps moving
 4. **Watching (2 weeks).** When the movie is ready, everyone is told, with the suggested watch nights.
    - **Watching:** people watch alone or together, whenever they like.
    - **Reviews:** each person gives 1–5 stars and an optional review, on the round page, under the video, or in the **Reviews** tab. Other people's reviews stay hidden until you've rated, so there are no spoilers.
-   - **Watch nights:** the **first watch night** is set automatically, alternating Thursday and Friday at 9 PM in the club's time zone, at least 12 hours after the movie is ready. The picker or an admin can add an optional **second night** in the second week. Both nights come with calendar (.ics) invites.
-5. **Next round.** **14 days after the pick** (`CLUB_INTERVAL_DAYS`), the round ends with a recap and the next genre vote opens. An admin can finish a round early. A pick still waiting for its file is never ended automatically.
+   - **Watch nights:** the **first watch night** is set automatically, alternating Thursday and Friday at 9 PM in the club's time zone, at least 12 hours after the movie is ready. Once the movie is ready, the picker or an admin can add an optional **second night** in the round's second week. Both nights come with calendar (.ics) invites.
+5. **Next round.** **14 days after the movie is ready to watch** (`CLUB_INTERVAL_DAYS`), so a slow download never eats into the watching time, the round ends with a recap and the next genre vote opens. An admin can finish a round early. A pick still waiting for its file is never ended automatically.
 
 **The Reviews tab** lists this round's movie and every movie the club has picked before, newest first, each with its average score and your own rating. You can rate and review any of them there, even an old one you watched somewhere else, and see everyone else's reviews of it once you've rated it yourself (this round's score stays hidden until then too). At the top is the club's average: each finished movie's average score, counted once, whatever its number of reviews. Old links to History open the Reviews tab.
 
@@ -146,7 +146,8 @@ Casting is always solo, and the phone or computer becomes the remote. TVs always
 2. **The TV plays the link.** The reverse proxy lets `/cast/` through **without the sign-in check**, and the app checks the code itself.
 3. **The link only works for a while.** It plays only that movie and expires after the movie's length plus 3 hours (8 hours at most). Only a scrambled version (a hash) is stored, so the database never contains a working link.
 4. **Abuse limits:**
-   - A link switches itself off if it's used from more than 2 internet addresses (counted in memory, without keeping the addresses).
+   - A link switches itself off if it's used from more than 2 places. A place is a home's network: its IPv4 address, or its IPv6 network, so a TV using both, or whose IPv6 address changes during the movie, is still one home. They're counted in memory, without keeping the addresses.
+   - A link only opens the movie file prepared for TVs and its subtitles.
    - Each member can have at most 3 live links, and a new one ends the oldest.
    - Admins can revoke every link at once in Settings.
    - A wrong, expired or revoked link just gets "Not found".

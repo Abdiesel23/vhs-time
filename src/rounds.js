@@ -143,8 +143,18 @@ function createRounds({
     if (w && w.status === 'awaiting' && w.movie_id === movieId) startWatching(w);
   }
 
-  /** A round lasts INTERVAL_DAYS from the moment its movie is picked; then the next round starts by itself. */
-  const roundEndMs = (w) => (w && w.picked_at ? Date.parse(w.picked_at) + INTERVAL_DAYS * 864e5 : null);
+  /**
+   * A round lasts INTERVAL_DAYS from the moment its movie is ready to watch (not when it was picked: a long download
+   * would eat into the watching time), then the next round starts by itself. While the movie is still on its way the
+   * end isn't known yet (null). Rounds from before ready_at was kept count from the pick.
+   */
+  const readyMs = (w) =>
+    w && w.ready_at
+      ? Date.parse(w.ready_at)
+      : w && w.status !== 'awaiting' && w.picked_at
+        ? Date.parse(w.picked_at)
+        : null;
+  const roundEndMs = (w) => (readyMs(w) ? readyMs(w) + INTERVAL_DAYS * 864e5 : null);
   const NIGHT_LENGTH_MS = 3 * 3600e3; // a watch night has to start at least this long before the round ends
 
   /** Rounds alternate: Thursday, then Friday, then Thursday... at WATCH_HOUR, at least 12 hours after the movie is ready. */
@@ -353,30 +363,28 @@ function createRounds({
     }
   }
 
-  /** A new round opened: everyone with email reminders on is invited to vote on the genre. */
   const fmtRuntime = (min) =>
     min >= 60 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : `${min}m`;
   const publicPoster = (m) => (m && m.poster && /^https:\/\//i.test(m.poster) ? m.poster : null); // Discord can't see posters behind the sign-in gate
 
-  function tellVotingOpen(weekId) {
+  /** Voting opened: a new round, or an admin re-ran the vote ("reset": everyone's earlier votes were thrown out). */
+  function tellVotingOpen(weekId, { reset = false } = {}) {
     const voteHours = notifier.timing().voteHours;
-    discord.post('voting', {
-      title: 'Genre voting is open',
-      text: `A new round has started. Vote on the genre for the next movie.${voteHours > 0 ? ` Voting closes in ${voteHours} hours.` : ''}\n${PUBLIC_URL}`,
-      url: PUBLIC_URL,
-      ping: true,
-    });
+    const title = reset ? 'Genre reset, vote again' : 'Genre voting is open';
+    const lead = reset
+      ? 'The genre was reset, so earlier votes no longer count. Vote again on the genre for the next movie.'
+      : 'A new round has started. Vote on the genre for the next movie.';
+    const closes = voteHours > 0 ? ` Voting closes in ${voteHours} hours.` : '';
+    discord.post('voting', { title, text: `${lead}${closes}\n${PUBLIC_URL}`, url: PUBLIC_URL, ping: true });
     if (notifyOn('voting', 'push'))
-      pushTo(pushMembers(), {
-        title: 'Genre voting is open',
-        body: `A new round has started. Vote on the genre for the next movie.${voteHours > 0 ? ` Voting closes in ${voteHours} hours.` : ''}`,
-        url: '/',
-        tag: `vote-${weekId}`,
-      });
+      pushTo(pushMembers(), { title, body: `${lead}${closes}`, url: '/', tag: `vote-${weekId}` });
     if (!notifier.emailReady() || !notifyOn('voting', 'email')) return;
-    const subject = `${CLUB_NAME}: genre voting is open`;
+    const subject = `${CLUB_NAME}: ${reset ? 'genre reset, vote again' : 'genre voting is open'}`;
     for (const u of emailList('members')) {
-      const text = `Hi ${u.username}, a new round has started. Vote on the genre for the next movie: ${PUBLIC_URL}\n\n${voteHours > 0 ? `Voting closes in ${voteHours} hours, or sooner once everyone in the pick rotation has voted.` : 'Voting closes once everyone in the pick rotation has voted.'} The winning genre is locked in and the next person in line picks a movie.`;
+      const opening = reset
+        ? `Hi ${u.username}, the genre was reset, so earlier votes no longer count. Vote again on the genre for the next movie: ${PUBLIC_URL}`
+        : `Hi ${u.username}, a new round has started. Vote on the genre for the next movie: ${PUBLIC_URL}`;
+      const text = `${opening}\n\n${voteHours > 0 ? `Voting closes in ${voteHours} hours, or sooner once everyone in the pick rotation has voted.` : 'Voting closes once everyone in the pick rotation has voted.'} The winning genre is locked in and the next person in line picks a movie.`;
       notifier
         .sendEmail(u.contact_email, { subject, text })
         .catch((e) => console.warn(`Could not email ${u.username} that voting is open: ${e.message}`));
@@ -514,7 +522,7 @@ function createRounds({
   function secondNightWindow(w) {
     const end = roundEndMs(w);
     if (!w || !end || !['awaiting', 'watching'].includes(w.status)) return null;
-    const from = Math.max(Date.parse(w.picked_at) + 7 * 864e5, Date.now() + 3600e3);
+    const from = Math.max(readyMs(w) + 7 * 864e5, Date.now() + 3600e3); // the round's second week
     const to = end - NIGHT_LENGTH_MS;
     if (from >= to) return null;
     const first = w.watch_night ? Date.parse(w.watch_night) : null;

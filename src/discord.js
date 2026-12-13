@@ -30,6 +30,12 @@ function createDiscord({
   env = process.env,
 }) {
   let last = null; // { ok, at, error } for the admin status card
+  // Discord refuses webhook names that contain "clyde" or "discord" (any case) or are longer than 80 characters, which
+  // would turn down every post. Then the name is left off and Discord uses the name the webhook was given in Discord.
+  const name = String(clubName || '')
+    .trim()
+    .slice(0, 80);
+  const postAs = name && !/clyde|discord/i.test(name) ? name : undefined;
   // DISCORD_WEBHOOK_URL / DISCORD_INVITE in .env win over what is saved in the app (the Settings page then shows them read-only)
   const envWebhook = String(env.DISCORD_WEBHOOK_URL || '').trim();
   const envInvite = String(env.DISCORD_INVITE || '').trim();
@@ -130,7 +136,7 @@ function createDiscord({
     if (!ready() || !c.events[event]) return Promise.resolve(false);
     const mention = ping && c.ping;
     const payload = {
-      username: clubName,
+      username: postAs,
       content: mention ? '@here' : undefined,
       allowed_mentions: { parse: mention ? ['everyone'] : [] }, // never pings anyone unless the admin turned it on
       embeds: [
@@ -153,7 +159,7 @@ function createDiscord({
 
   async function test() {
     await send({
-      username: clubName,
+      username: postAs,
       allowed_mentions: { parse: [] },
       embeds: [
         {

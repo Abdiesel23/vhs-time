@@ -32,6 +32,9 @@ export function navigate() {
   if (state.route === 'streams' && next !== 'streams') stopStreams();
   state.watchWeek = next === 'watch' && Number(arg) > 0 ? Number(arg) : null;
   if (state.route === 'watch' && next !== 'watch') teardownParty();
+  // opening Settings: fresh from the server, so a change made meanwhile (by another admin, on another device, or a
+  // restored backup) is shown, and saving can't put older values back over it
+  if (next === 'settings' && state.route !== 'settings') state.adminSettings = null;
   state.route = next;
   $$('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.route === state.route));
   renderRoute(false);
@@ -43,7 +46,9 @@ export function renderRoute(fromState) {
   } else if (state.route === 'watch') renderWatch();
   else if (state.route === 'members') renderMembers();
   else if (!fromState && state.route === 'streams') renderStreams();
-  else if (state.route === 'settings') renderAdminSettings();
+  // Settings is only drawn when it's opened (and by its own buttons), never by a background refresh: redrawing it from
+  // the saved settings would wipe whatever the admin is typing. Nothing on it depends on the club's live state.
+  else if (!fromState && state.route === 'settings') renderAdminSettings();
   else if (!fromState && state.route === 'reviews') renderReviews();
   else if (!fromState && state.route === 'library') renderLibrary();
 }

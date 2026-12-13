@@ -20,18 +20,23 @@ Behind a proxy, every request seems to come from the proxy. Two settings in `.en
 | Setting | What it does |
 |---|---|
 | `TRUST_PROXY=true` | Believe the proxy's `X-Forwarded-For` header (one proxy hop). With two proxies in a row, set the number of hops instead, e.g. `2`. |
-| `REAL_IP_HEADER=…` | Read the address from this one header instead. Only used when `TRUST_PROXY` is on. |
+| `REAL_IP_HEADER=…` | Read the address from this one header instead. Only used when `TRUST_PROXY` is on. `x-forwarded-for` is ignored here (its first address is whatever the visitor sends): `TRUST_PROXY` already reads it safely. |
 
 **Only name a header your proxy always sets itself.** Visitors can send any header they like, so a header the proxy just passes along could be faked.
 
 | Your setup | `.env` |
 |---|---|
 | Caddy, Traefik or nginx, no Cloudflare | `TRUST_PROXY=true` |
+| Caddy, Traefik or nginx, behind Cloudflare's orange cloud | `TRUST_PROXY=2` (Cloudflare and your proxy) |
 | Nginx Proxy Manager, with or without Cloudflare's orange cloud | `TRUST_PROXY=true` and `REAL_IP_HEADER=x-real-ip` |
 
+On Unraid's template, these are **Behind a reverse proxy** (`TRUST_PROXY`) and **Real visitor address header** (`REAL_IP_HEADER`, under Show more settings). Restart the app after changing them.
+
 **Check it:** open **Settings > Status > Visitor addresses** from a phone on mobile data (not your home Wi-Fi). It says what kind of address the app sees (never the address itself), and should say **a public address**.
-- **A private network address** (192.168…, 10…, 172.16–31…): the app sees the proxy. Set `TRUST_PROXY`, or use a higher hop count.
-- **One of Cloudflare's addresses**: the app sees Cloudflare. Set `REAL_IP_HEADER` as in the table.
+- **A private network address** (192.168…, 10…, 172.16–31…): the app sees the proxy, so every member looks the same. A TV link then can't tell places apart (a link passed on to someone else keeps working), and sign-in limits are shared. Set `TRUST_PROXY`, or a higher number of proxies.
+- **One of Cloudflare's addresses**: the app sees Cloudflare. Cloudflare reaches the app from many addresses, and a TV link only works from two places, so a TV's link may **switch itself off partway through a movie**. Use the table: `REAL_IP_HEADER=x-real-ip` with Nginx Proxy Manager, or `TRUST_PROXY=2` with another proxy.
+
+The card says exactly what to change for what it sees.
 
 The app only uses addresses in the moment, to limit how fast one visitor can send requests and to tell TV links' places apart. It never saves them, writes them to its log, or shows them. (Your reverse proxy and Cloudflare keep their own logs, which you control there.)
 

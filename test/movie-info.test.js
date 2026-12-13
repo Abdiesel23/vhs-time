@@ -158,8 +158,9 @@ const tmdbSrv = realCreate((req, res) => {
 
   // 2. a wrong OMDb key is reported clearly; then the right one
   r = await call(ann, 'POST', '/api/admin/movieinfo/test', { omdbKey: 'bad' });
-  assert.equal(r.body.health.omdb.ok, false);
-  assert.match(r.body.health.omdb.error, /rejected the API key/);
+  assert.match(r.body.refused.omdb.error, /rejected the API key/);
+  assert.equal(r.body.refused.omdb.keptPrevious, false);
+  assert.equal(r.body.provider, null, 'the refused key was not saved');
   r = await call(ann, 'PUT', '/api/admin/settings', { movieInfo: { omdbKey: 'good-omdb' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   r = await call(ann, 'POST', '/api/admin/movieinfo/test', {});

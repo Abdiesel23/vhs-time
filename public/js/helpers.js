@@ -66,13 +66,22 @@ export function modal(html, onSubmit, opts = {}) {
     dlg.addEventListener('cancel', (e) => e.preventDefault()); // the welcome questions can't be dismissed with Esc
   else $('[data-close]', dlg).onclick = () => dlg.close();
   dlg.addEventListener('close', () => dlg.remove());
+  let busy = false; // pressed again while it's still working (Send, say): ignored, so nothing goes out twice
   $('form', dlg).addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (busy) return;
+    busy = true;
+    const btn = $('button:not([data-close])', $$('.row.end', dlg).pop()); // the box's own Save / Send
+    if (btn) btn.disabled = true;
+    $('#merr', dlg).textContent = '';
     try {
       await onSubmit(Object.fromEntries(new FormData(e.target)));
       dlg.close();
     } catch (er) {
       $('#merr', dlg).textContent = er.message;
+    } finally {
+      busy = false;
+      if (btn) btn.disabled = false; // back for another try after an error
     }
   });
   dlg.showModal();
@@ -96,23 +105,19 @@ export function ask({ title, body = '', html = '', ok = 'OK', cancel = 'Cancel',
       resolve(answer);
     }); // Esc or Cancel = no
     dlg.showModal();
-    $('[data-yes]', dlg).focus();
+    // a dangerous question starts on Cancel, so a stray Enter or space press can't confirm it
+    $(danger && $('[data-no]', dlg) ? '[data-no]' : '[data-yes]', dlg).focus();
   });
 }
 export const fmtDate = (iso) =>
   iso ? new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-const initials = (t) =>
-  String(t || '?')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join('')
-    .toUpperCase();
+/** The picture shown when a movie has no poster (the server sends it too when a poster can't be fetched). */
+export const NO_POSTER = '/icons/no-poster.svg';
 export const posterHTML = (m) =>
-  m.posterUrl
-    ? `<img class="poster" src="${esc(m.posterUrl)}" alt="" loading="lazy">`
-    : `<div class="poster ph" aria-hidden="true">${esc(initials(m.title))}</div>`;
+  `<img class="poster" src="${esc(m.posterUrl || NO_POSTER)}" alt="${m.posterUrl ? '' : 'Movie poster unavailable'}" loading="lazy">`;
+/** The small poster in lists. */
+export const thumbHTML = (m) =>
+  `<img class="thumb" src="${esc(m.posterUrl || NO_POSTER)}" alt="${m.posterUrl ? '' : 'Movie poster unavailable'}" loading="lazy">`;
 export const starsHTML = (v) => {
   const r = Math.max(0, Math.min(5, Math.round(v || 0)));
   return `<span class="stars" role="img" aria-label="${r} out of 5 stars">${'★'.repeat(r)}<span class="off">${'★'.repeat(5 - r)}</span></span>`;
@@ -167,6 +172,23 @@ const GENRE_PATH = {
 };
 export const genreIcon = (g) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${GENRE_PATH[g.toLowerCase()] || GENRE_PATH._}"/></svg>`;
+/** A subtitle track's language and label: { lang: 'de', label: 'Deutsch' }, or English "Subtitles" when unknown. */
+export function subsTrack(lang) {
+  if (!lang) return { lang: 'en', label: 'Subtitles' };
+  let label = '';
+  try {
+    const name = new Intl.DisplayNames([lang], { type: 'language' }).of(lang); // the language's own name
+    label = name ? name.charAt(0).toUpperCase() + name.slice(1) : '';
+  } catch {
+    /* an unknown code */
+  }
+  return { lang, label: label || `Subtitles (${lang})` };
+}
+/** How often there's a new movie, for sentences: "week", "two weeks", "10 days" (CLUB_INTERVAL_DAYS). */
+export const everyPhrase = (days) => {
+  const d = Number(days) || 14;
+  return d === 14 ? 'two weeks' : d === 7 ? 'week' : d === 1 ? 'day' : `${d} days`;
+};
 export const wordmarkHTML = (name) => {
   const i = String(name).indexOf(' ');
   return i < 0 ? `<b>${esc(name)}</b>` : `<b>${esc(name.slice(0, i))}</b> <span>${esc(name.slice(i + 1))}</span>`;

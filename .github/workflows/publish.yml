@@ -1,6 +1,11 @@
 # Builds the Docker image and publishes it to GitHub's container registry (ghcr.io/<owner>/vhs-time) each time a
-# release is published, for 64-bit Intel/AMD and ARM machines. Tags: the version (1.16.0), its minor line (1.16) and
+# release is published, for 64-bit Intel/AMD and ARM machines. Tags: the version (1.18.0), its minor line (1.18) and
 # latest. "Run workflow" on the Actions tab builds from main and tags it "main" (for testing; not latest).
+#
+# Docker Hub too (<username>/vhs-time, same tags), once the repository has both of these, under Settings > Secrets and
+# variables > Actions. Until then that part is skipped, with a note in the run's summary.
+#   - the variable DOCKERHUB_USERNAME: your Docker Hub username
+#   - the secret DOCKERHUB_TOKEN: a Docker Hub personal access token with Read & Write access
 name: Publish image
 
 on:
@@ -28,10 +33,31 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: hub # is Docker Hub set up? (A secret can't be checked in an "if:", so it's checked here.)
+        env:
+          HUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$HUB_USER" ] && [ -n "$HUB_TOKEN" ]; then
+            echo "image=docker.io/$(printf '%s' "$HUB_USER" | tr '[:upper:]' '[:lower:]')/vhs-time" >> "$GITHUB_OUTPUT"
+          elif [ -n "$HUB_USER$HUB_TOKEN" ]; then
+            echo "::error::Docker Hub is half set up: it needs both the DOCKERHUB_USERNAME variable and the DOCKERHUB_TOKEN secret."
+            exit 1
+          else
+            echo "::notice::Not publishing to Docker Hub: the DOCKERHUB_USERNAME variable and DOCKERHUB_TOKEN secret aren't set."
+          fi
+      - if: steps.hub.outputs.image != ''
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }} # written in lower case by this step, as registries need
+          # written in lower case by this step, as registries need. A blank line (no Docker Hub) is left out.
+          images: |
+            ghcr.io/${{ github.repository }}
+            ${{ steps.hub.outputs.image }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

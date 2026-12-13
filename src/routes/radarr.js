@@ -49,8 +49,13 @@ module.exports = function registerRadarrRoutes(ctx) {
     ah(async (req, res) => {
       const { url, apiKey } = req.body || {};
       try {
-        if (url !== undefined || apiKey) radarr.save({ url, apiKey }); // the address and key typed in the form are kept, so Test works before Save
-        const out = { ...(await radarr.test()), library: { path: LIBRARY_DIR, mounted: libraryMounted() } };
+        // The address and key typed in the form are kept when they work, so Test works before Save. If Radarr can't be
+        // reached with them, the ones that were saved before are put back, so a typo doesn't break a working setup.
+        const tested =
+          url !== undefined || apiKey
+            ? await radarr.tryTyped({ url, apiKey }, () => radarr.test())
+            : await radarr.test();
+        const out = { ...tested, library: { path: LIBRARY_DIR, mounted: libraryMounted() } };
         out.health = await radarrHealth(radarr, { libraryMounted: libraryMounted(), mediaWritable: mediaWritable() });
         res.json(out);
       } catch (e) {

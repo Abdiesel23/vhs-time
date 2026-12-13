@@ -418,10 +418,15 @@ label {
   align-items: center;
   flex-wrap: wrap;
 }
-.review p {
+.review p,
+.my-review-body {
   margin: 0.25rem 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* "Your rating" once saved: the stars, what you wrote, and an Edit button */
+.my-review-body {
+  margin: 0.5rem 0 0.75rem;
 }
 
 /* watch */
@@ -1114,13 +1119,6 @@ textarea:focus {
 .mcard .t {
   font: 600 1rem var(--display);
   font-weight: 700;
-}
-.poster.ph {
-  display: grid;
-  place-items: center;
-  font: 600 2.2rem var(--display);
-  color: rgba(246, 243, 234, 0.5);
-  background: linear-gradient(145deg, #243272, #0c1230);
 }
 
 /* now showing */
@@ -2592,4 +2590,30 @@ video::cue {
   text-align: center;
   padding: 0.8rem;
   font-size: 1rem;
+}
+
+/* Text for screen readers only (e.g. a member's online status next to the coloured dot). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Shown on every page when sign-in isn't encrypted (OIDC_ISSUER is http://). Not dismissible, on purpose. */
+.insecure-banner {
+  padding: 0.55rem 1.25rem;
+  background: var(--danger);
+  color: #1a0b0a;
+  font-size: 0.9rem;
+  text-align: center;
+}
+.insecure-banner code {
+  background: rgba(0, 0, 0, 0.12);
+  color: inherit;
 }

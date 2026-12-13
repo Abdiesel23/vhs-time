@@ -84,7 +84,8 @@ export async function manageSubs(id) {
   );
   return dlg;
 }
-function uploadSubs(m, done) {
+/** lang: the language chosen in the search window (the file is saved as that language); English otherwise. */
+function uploadSubs(m, done, lang = 'en') {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.srt,.vtt';
@@ -97,7 +98,7 @@ function uploadSubs(m, done) {
     for (let i = 0; i < bytes.length; i += 0x8000)
       bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     try {
-      await post(`/api/movies/${m.id}/subs/upload`, { name: f.name, data: btoa(bin) });
+      await post(`/api/movies/${m.id}/subs/upload`, { name: f.name, data: btoa(bin), lang });
       toast('Subtitles added', 'ok');
       if (done) done();
       refreshLibrary();
@@ -137,13 +138,16 @@ function searchSubs(m, lang = 'en') {
     },
     { wide: true, submit: 'Use selected subtitles' },
   );
+  let searchNo = 0; // each search is numbered: an answer to an older one (an earlier language) is ignored
   const load = async () => {
     const box = $('#subResults'),
       meta = $('#subMeta');
     if (!box) return;
+    const mine = ++searchNo;
     box.innerHTML = '<p class="muted">Searching OpenSubtitles...</p>';
     try {
       const r = await api(`/api/movies/${m.id}/subs/search?lang=${encodeURIComponent($('#subLang').value)}`);
+      if (mine !== searchNo) return;
       searchSubs.last = r.results;
       meta.textContent = `${r.hashUsed ? 'Checked against your video file. ' : ''}${r.quota && r.quota.remaining != null ? `${plural(r.quota.remaining, 'download')} left today.` : ''}`;
       box.innerHTML = r.results.length
@@ -163,18 +167,22 @@ function searchSubs(m, lang = 'en') {
             .join('')
         : '<p class="muted">No subtitles found in this language. Try another language, or upload a file instead.</p>';
     } catch (e) {
-      box.innerHTML = `<p class="error">${esc(e.message)}</p>`;
+      if (mine === searchNo) box.innerHTML = `<p class="error">${esc(e.message)}</p>`;
     }
   };
   $('#subLang').addEventListener('change', load);
   $('#subUpload').addEventListener('click', () =>
-    uploadSubs(m, () => {
-      const d = $('dialog[open]');
-      if (d) {
-        d.close();
-        d.remove();
-      }
-    }),
+    uploadSubs(
+      m,
+      () => {
+        const d = $('dialog[open]');
+        if (d) {
+          d.close();
+          d.remove();
+        }
+      },
+      $('#subLang').value, // saved as the language chosen here
+    ),
   );
   load();
 }

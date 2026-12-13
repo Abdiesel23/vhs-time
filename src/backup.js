@@ -6,8 +6,9 @@
 //   .settings.key  the key for passwords saved in Settings (not there when SETTINGS_KEY is in .env)
 //   .vapid.json    the push notification keys, so phones keep getting notifications after a restore
 //   RESTORE.txt    how to put it back
-// Not included: movie files, converted copies and the poster cache (fetched or made again), and .env, which the app
-// can't see: keep your own copy of it. With BACKUP_MAX_COUNT or BACKUP_MAX_TOTAL_MB set, the oldest backups are deleted
+// Not included: movie files, converted copies and the poster cache (fetched or made again), and .env (or the Unraid
+// template's settings), which the app can't see: keep your own copy. The key files are readable by the app's user only.
+// A database that fails SQLite's health check isn't backed up, and then no older backup is removed. With BACKUP_MAX_COUNT or BACKUP_MAX_TOTAL_MB set, the oldest backups are deleted
 // to stay within them; without, every backup is kept.
 const fs = require('fs');
 const path = require('path');
@@ -34,9 +35,13 @@ const inside = (child, parent) => {
 
 // What went wrong, in words an admin can act on (shown in Settings and the log)
 const who = () => (process.getuid ? `user ${process.getuid()}:${process.getgid()}` : 'the app');
+const DAMAGED =
+  "The club's database is damaged, so it wasn't backed up, and no older backup was removed. Restore club.db from the newest backup that was saved before the trouble started (its RESTORE.txt says how), or ask for help with the container log.";
 function explain(e) {
   const code = String((e && e.code) || '');
   const text = `${code} ${(e && e.message) || ''}`;
+  if (e && e.damaged) return DAMAGED;
+  if (/SQLITE_(CORRUPT|NOTADB)|malformed|not a database/i.test(text)) return DAMAGED;
   if (['EACCES', 'EPERM'].includes(code) || /SQLITE_CANTOPEN|unable to open/i.test(text))
     return `The app (${who()}) isn't allowed to write in the backups folder. Give it write access to BACKUP_PATH (restarting the container fixes the owner of folders it can reach), then try again.`;
   if (['ENOSPC', 'EDQUOT'].includes(code) || /SQLITE_FULL|disk is full/i.test(text))
@@ -52,20 +57,27 @@ App version: ${version}
 
 To restore on a fresh install (or after starting over):
 
-1. Stop the app:            docker compose down
-2. Open the app's data folder (DATA_PATH in .env).
+1. Stop the app.
+     Unraid template: Docker tab, click the vhs-time icon, Stop.
+     Docker Compose:  docker compose down
+2. Open the app's data folder (the Data path on the Unraid template, or DATA_PATH in .env).
    Delete club.db, club.db-wal and club.db-shm if they are there.
 3. Copy club.db${keyIncluded ? ', .settings.key' : ''} and .vapid.json from this folder into the data folder.
-   (Files starting with a dot are hidden: show hidden files to see them.)
-4. Put your own copy of .env back next to docker-compose.yml.
-5. Start the app:           docker compose up -d
+   Files starting with a dot are hidden: show hidden files to see them. The key files can only be read by the
+   app's user, so copy them as root: from Unraid's terminal (cp), or its file manager.
+4. Put your settings back: on Unraid, the template's fields as they were; with Compose, your own copy of .env
+   next to docker-compose.yml.
+5. Start the app.
+     Unraid template: Docker tab, Start.
+     Docker Compose:  docker compose up -d
    It fixes the files' owner and permissions itself, and brings the database up to date.
 ${
   keyIncluded
     ? ''
     : `
-There's no .settings.key here because SETTINGS_KEY is set in .env. Keep the same SETTINGS_KEY, or the passwords
-and API keys saved in Settings can't be read (you'd type them in again).
+There's no .settings.key here because SETTINGS_KEY is set (in .env or the template). Keep the same SETTINGS_KEY,
+or the passwords and API keys saved in Settings can't be read (Settings > Status lists them; you'd type them in
+again).
 `
 }
 Members, rounds, votes, reviews, chat, settings and notification sign-ups come back. Movie files and converted
@@ -175,7 +187,8 @@ function createBackups({
     fs.mkdirSync(backupDir, { recursive: true });
     const d = clock();
     const p2 = (n) => String(n).padStart(2, '0');
-    const base = `vhs-time-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
+    const t = partsIn(d, tz); // named by the club's clock, like the schedule (CLUB_TIMEZONE)
+    const base = `vhs-time-${t.y}-${p2(t.m)}-${p2(t.d)}-${p2(t.h)}${p2(t.mi)}${p2(d.getUTCSeconds())}`;
     // two in the same second: number them after the highest already there, so a new one never sorts as older
     let top = 0;
     for (const n of fs.readdirSync(backupDir)) {
@@ -190,16 +203,29 @@ function createBackups({
     const name = top ? `${base}-${top + 1}` : base;
 
     // built in a folder marked unfinished, and only given its real name once everything is in it
+    // a damaged database is never backed up (it would push good backups out over time): SQLite's quick health check
+    // first, which reads the whole file and takes a moment even for a large club
+    const health = db.prepare('PRAGMA quick_check').all();
+    const healthy = health.length === 1 && Object.values(health[0])[0] === 'ok';
+    if (!healthy) {
+      const first = health
+        .map((r) => Object.values(r)[0])
+        .slice(0, 3)
+        .join('; ');
+      log.error(`The database health check failed, so no backup was made: ${String(first).slice(0, 300)}`);
+      throw Object.assign(new Error('database is damaged'), { damaged: true });
+    }
+
     const tmp = path.join(backupDir, UNFINISHED + name);
     fs.mkdirSync(tmp, { mode: 0o750 });
     try {
       db.prepare('VACUUM INTO ?').run(path.join(tmp, 'club.db'));
       const keyFile = path.join(dataDir, '.settings.key');
       const keyIncluded = fs.existsSync(keyFile) && !process.env.SETTINGS_KEY;
-      // like the data folder: the app's user and group (nobody:users on Unraid) can read it, nobody else can
+      // the keys: the app's user only (on Unraid every network (SMB) user is in the app's group); copy them as root
       const secret = (from, to) => {
         fs.copyFileSync(from, to);
-        fs.chmodSync(to, 0o640);
+        fs.chmodSync(to, 0o600);
       };
       if (keyIncluded) secret(keyFile, path.join(tmp, '.settings.key'));
       const vapid = path.join(dataDir, '.vapid.json');

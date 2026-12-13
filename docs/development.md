@@ -24,7 +24,7 @@
 A Node.js server and a single-page web app, written as plain JavaScript (CommonJS on the server, ES modules in the browser). There's no build step: the files in the repository are the files that run.
 
 ```
-entry.js            container start-up: fixes folder ownership as root, then runs the app as PUID:PGID
+entry.js            container start-up: fixes folder ownership as root (src/folders.js), then runs the app as PUID:PGID
 server.js           start-up: settings, services, sign-in checks, the clocks, and wiring everything together
 src/
   rounds.js         the club's rules: voting, whose turn it is, the turn timer, watch nights, ending a round,
@@ -33,7 +33,7 @@ src/
   page-state.js     what each member's page shows (GET /api/state)
   config.js         every setting read from .env
   web.js            request helpers: errors, rate limits, cookies, the visitor's address
-  db.js             the SQLite database: tables, and new columns on update
+  db.js             the SQLite database: tables, and new columns on update (db-errors.js: why it couldn't open)
   settings.js       settings saved from the admin page (passwords and keys encrypted)
   tool-env.js       the environment ffmpeg runs with: the app's, minus passwords and keys
   oidc.js, members.js                sign-in with the OIDC provider, and turning a sign-in into a member
@@ -46,6 +46,7 @@ src/
   stream-meter.js   bandwidth per stream, for the Streams page
   stream-history.js the Streams page's 30 days and this round, saved in the database
   posters.js        movie posters, fetched and kept by the server so browsers never load them from elsewhere
+  read-limit.js     downloads with a size limit (posters, subtitle files): checked before, and stopped past it
   backup.js         Settings > Backups: copies of the database and keys, saved in the backups folder on the server
   cron.js           the backup schedule: reads a cron line and works out its next runs in the club's time zone
   realtime.js       live connections: chat, group-watch sync, reactions, who's online
@@ -56,6 +57,9 @@ public/
   js/main.js        starts the page; js/*.js are its parts (home, watch, cast, settings, ...)
 test/               tests (npm test); test/helpers/harness.js runs the real server with stand-ins
 docs/               setup guides
+templates/vhs-time.xml   the Unraid template (Unraid's Add Container page, and Community Apps)
+ca_profile.xml      the profile Community Apps shows for this repository
+.github/workflows/  checks on every push (tests), and publishing the image for each release
 ```
 
 ## Working on it
