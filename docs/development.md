@@ -54,7 +54,8 @@ src/
 public/
   index.html, style.css, sw.js       the page, its styles, and the service worker
   fonts/            the Inter font (Latin letters, under its own OFL licence in fonts/LICENSE.txt)
-  js/main.js        starts the page; js/*.js are its parts (home, watch, cast, settings, ...)
+  js/main.js        starts the page; js/*.js are its parts (home, watch, cast, settings, ...). The page loads them
+                    from /js/<tag>/, a tag made from their contents, so import them by relative name (./home.js)
 test/               tests (npm test); test/helpers/harness.js runs the real server with stand-ins
 docs/               setup guides
 templates/vhs-time.xml   the Unraid template (Unraid's Add Container page, and Community Apps)

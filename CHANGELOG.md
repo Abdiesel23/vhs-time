@@ -6,6 +6,18 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.18.1 (2026-12-13)
+
+A fix for a blank page after updating.
+
+### Upgrade notes
+
+- Nothing to change. After this update, members' browsers load the page's scripts fresh once.
+
+### Fixed
+
+- **After an update the page could stay blank, showing only the TMDB line at the bottom.** Only the page's first script (`main.js`) got a new address with each version; the others it loads (`home.js`, `watch.js` and the rest) kept theirs, and relied on every cache asking the server whether they had changed. A cache that didn't ask, such as Cloudflare in front of the club, kept handing out the old ones, so a new `main.js` met an old `home.js` and the page stopped (the browser's console said a module "doesn't provide an export named ..."). The scripts now load from a folder named after their contents (`/js/<tag>/main.js`), so after an update every one of them has a new address and no cache can mix versions. Each version's files never change, so browsers and Cloudflare now keep them instead of asking on every visit, and the page loads a little faster. A page left open across an update keeps working until it's reloaded. If you already hit this, purging Cloudflare's cache (or reloading with Ctrl+Shift+R) clears it.
+
 ## 1.18.0 (2026-12-13)
 
 Ready to be listed in Unraid's Community Apps, the image can be published to Docker Hub too, sign-in hardening, and fixes found by reviewing the code file by file.

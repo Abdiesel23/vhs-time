@@ -95,6 +95,7 @@ test(
 
     const ourSite = { Origin: base, 'Content-Type': 'application/json' };
     let cookie = ''; // set once a member is signed in, below
+    let scriptsTag = ''; // from the page, below
 
     await t.test('the page, with security headers and the current files', async () => {
       const r = await fetch(base + '/');
@@ -105,7 +106,9 @@ test(
       assert.equal(r.headers.get('x-frame-options'), 'DENY');
       const html = await r.text();
       assert.match(html, /href="\/style\.css\?v=[0-9a-f]+"/, 'the stylesheet is tagged by its contents');
-      assert.match(html, /src="\/js\/main\.js\?v=[0-9a-f]+"/, 'the scripts are tagged by their contents');
+      const tagged = /src="\/js\/([0-9a-f]{10})\/main\.js"/.exec(html);
+      assert.ok(tagged, 'the scripts are under a tag made from their contents');
+      scriptsTag = tagged[1];
     });
 
     await t.test('static files and how long browsers keep them', async () => {
@@ -118,9 +121,20 @@ test(
       const sw = await fetch(base + '/sw.js');
       assert.equal(sw.status, 200);
       assert.equal(sw.headers.get('cache-control'), 'no-cache');
-      const mod = await fetch(base + '/js/main.js');
+      const mod = await fetch(`${base}/js/${scriptsTag}/home.js`);
       assert.equal(mod.status, 200);
-      assert.equal(mod.headers.get('cache-control'), 'no-cache');
+      assert.match(mod.headers.get('content-type'), /javascript/, 'browsers only run modules sent as JavaScript');
+      assert.equal(mod.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+      assert.match(await mod.text(), /export function showSavedReview/);
+      const older = await fetch(base + '/js/0123456789/home.js');
+      assert.equal(older.status, 200);
+      assert.equal(older.headers.get('cache-control'), 'no-cache');
+      const outside = await fetch(`${base}/js/${scriptsTag}/..%2F..%2Fserver.js`);
+      assert.notEqual(outside.status, 200, 'nothing outside the js folder');
+      assert.doesNotMatch(await outside.text(), /require\(/);
+      const plain = await fetch(base + '/js/main.js');
+      assert.equal(plain.status, 200);
+      assert.equal(plain.headers.get('cache-control'), 'no-cache');
     });
 
     await t.test('signed out, unknown and cross-site requests are refused', async () => {

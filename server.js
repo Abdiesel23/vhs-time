@@ -933,23 +933,28 @@ const fileTag = (f) => {
     return String(Date.now());
   }
 };
-// One tag for all the page's modules, so a changed module also changes main.js's address (browsers revalidate the rest).
+// One tag for all the page's modules, worked out at start from their names and contents. The page loads main.js from
+// /js/<tag>/, and the modules load each other by relative names (./home.js), so every module's address carries the
+// tag. After an update the tag changes and every module has a new address: no cache (the browser's, Cloudflare's, an
+// installed phone app's) can hand out an old module next to new ones, which stops the page. An address with the
+// current tag never changes its contents, so it may be kept for a year without asking again.
+const JS_DIR = path.join(PUBLIC_DIR, 'js');
 const scriptsTag = () => {
   const h = crypto.createHash('sha1');
   try {
-    for (const f of fs.readdirSync(path.join(PUBLIC_DIR, 'js')).sort())
-      h.update(fs.readFileSync(path.join(PUBLIC_DIR, 'js', f)));
+    for (const f of fs.readdirSync(JS_DIR).sort()) h.update(f).update(fs.readFileSync(path.join(JS_DIR, f)));
   } catch {
     return String(Date.now());
   }
   return h.digest('hex').slice(0, 10);
 };
+const SCRIPTS_TAG = scriptsTag();
 const INDEX_HTML = (() => {
   try {
     return fs
       .readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8')
       .replace('href="/style.css"', `href="/style.css?v=${fileTag('style.css')}"`)
-      .replace('src="/js/main.js"', `src="/js/main.js?v=${scriptsTag()}"`);
+      .replace('src="/js/main.js"', `src="/js/${SCRIPTS_TAG}/main.js"`);
   } catch {
     return null;
   }
@@ -959,6 +964,16 @@ const sendIndex = (req, res, next) => {
   res.set('Cache-Control', 'no-cache');
   res.type('html').send(INDEX_HTML);
 };
+// The modules under their tag. An older tag (a page opened before an update, still loading) gets the current files,
+// to be checked again next time, so that page still gets one matching set.
+app.get('/js/:tag/:name', (req, res, next) => {
+  const { tag, name } = req.params;
+  if (!/^[0-9a-z]{1,40}$/.test(tag) || !/^[a-z0-9-]+\.js$/.test(name)) return next();
+  const file = path.join(JS_DIR, name);
+  if (!fs.existsSync(file)) return next();
+  res.set('Cache-Control', tag === SCRIPTS_TAG ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.sendFile(file, { cacheControl: false });
+});
 app.get('/', sendIndex);
 app.get('/index.html', sendIndex);
 

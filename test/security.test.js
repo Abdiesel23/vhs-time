@@ -34,6 +34,7 @@ const { call, addUser, db, routes } = require('./helpers/harness');
     '/cast/:pass/:name',
     '/',
     '/index.html',
+    '/js/:tag/:name', // the page's own scripts, public like every other static file (no member data)
   ];
   for (const r of real)
     if (!named(r, 'auth') && !PUBLIC.includes(r.path)) assert.fail(`${r.method} ${r.path} has no sign-in check`);
