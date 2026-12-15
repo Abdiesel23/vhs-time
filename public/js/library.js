@@ -62,6 +62,8 @@ const removedFile = (m) =>
   m.used &&
   state.cfg.keepRounds > 0 &&
   !(state.S && state.S.week && state.S.week.movie && state.S.week.movie.id === m.id);
+// a long file name may wrap after a dot, dash or underscore ("Casablanca.1942." / "1080p.mkv"), not mid-word
+const breakable = (name) => esc(name).replace(/([._-])/g, '$1<wbr>');
 function drawLibrary() {
   const { movies } = state.lib;
   view.innerHTML = `
@@ -79,7 +81,7 @@ function drawLibrary() {
             <tr>
               <td>${thumbHTML(m)}</td>
               <td><b>${esc(m.title)}</b> <span class="muted">${m.year || ''}</span></td>
-              <td>${m.file ? `<span class="small">${esc(m.file)}</span>` : removedFile(m) ? '<span class="badge" title="Cleanup let this older movie\'s file go. It\'s deleted from a club-only media folder, and only unlinked from one that looks like your main library (see the status card).">older movie, file no longer used</span>' : '<span class="badge accent">No file</span>'}
+              <td>${m.file ? `<span class="small">${breakable(m.file)}</span>` : removedFile(m) ? '<span class="badge" title="Cleanup let this older movie\'s file go. It\'s deleted from a club-only media folder, and only unlinked from one that looks like your main library (see the status card).">older movie, file no longer used</span>' : '<span class="badge accent">No file</span>'}
                 ${m.file && !m.fileExists ? '<span class="badge text-danger">file missing</span>' : m.file ? prepBadge(m.prep, '') : ''}
                 ${m.prep && m.prep.status === 'failed' ? `<div class="small error">${esc(m.prep.error)}</div>` : ''}
                 ${m.subs ? `<div class="small muted">${m.subs.has ? `Subtitles: ${m.subs.source === 'embedded' ? 'from inside the video' : esc(m.subs.note || m.subs.name || 'file next to the video')}` : `No subtitles${m.subs.auto ? ` (${esc(m.subs.auto.toLowerCase())})` : ''}`}</div>` : ''}</td>

@@ -45,7 +45,12 @@ Rounds that end once everyone has rated, a tidier app on phones, and fixes for i
   - **Phones: Add to calendar** is a full-size button to tap (44 pixels tall).
   - **No text smaller than 12 pixels.** The ticket's "Picked by" and "Watch by" labels (were about 10 pixels), the NOW SHOWING tag, status chips, the phone tab labels, vote counts and the Streams charts' labels are now at least 12 pixels. The charts are drawn at the width they're shown at, so their labels no longer shrink on a phone.
 
+- **Screenshots in the README and guides** are retaken from this version (they still showed the old History tab, the long explanations and the old Settings layout).
+
 ### Fixed
+
+- **Library: Watch's label sat to the left** while the other buttons beside it (Prepare again, Subtitles, Change file) were centered. Link-style buttons now center their text like the others, everywhere in the app.
+- **Library on phones: long file names broke mid-word** ("Casablanca.1942.1080 / p.mkv"). They now wrap after a dot, dash or underscore ("Casablanca.1942. / 1080p.mkv").
 
 - **On phones, an admin's bottom bar ran off the screen:** the last tab (Settings) stuck out past the bar's edge, on every iPhone size. With the Admin tab, the bar has five tabs and fits on every phone down to the smallest (320 pixels wide).
 - **On iPhones and iPads, the app's full-screen and quality buttons covered Safari's sound button** in the video's top-right corner (Safari draws its own buttons in the video's top corners). On iPhones and iPads they now sit a little in from the right, clear of Safari's buttons, and show the way Safari's own controls do: while the movie is paused, and for a few seconds after a tap on the video, then they fade while it plays (before, they stayed over the picture the whole time on phones). On iPhones the app's full-screen button is left out: there only the video itself can go full screen, which Safari's own button already does. Computers are unchanged.

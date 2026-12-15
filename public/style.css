@@ -667,6 +667,7 @@ footer#foot {
 a.btn {
   display: inline-block;
   text-decoration: none;
+  text-align: center; /* like a real button, also when it's stretched wider than its text */
   color: var(--text);
 }
 a.btn.primary {
@@ -3354,7 +3355,7 @@ td .actions-cell button {
   .lib-table td:nth-child(3) {
     grid-column: 2;
     grid-row: 2;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word; /* the file name wraps at its dots; mid-word only if one part is too long */
   }
   .lib-table td:last-child:not(:only-child) {
     grid-column: 3;
