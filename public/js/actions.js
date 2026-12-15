@@ -3,6 +3,7 @@ import { state } from './state.js';
 import {
   MI_NAMES,
   backupCardHTML,
+  foldSettings,
   keepDraft,
   loadStatus,
   movieInfoForm,
@@ -233,7 +234,10 @@ export const actions = {
     const show = (list, problem, note) => {
       if (state.adminSettings) state.adminSettings.backups = { ...state.adminSettings.backups, list, problem };
       const card = $('#backupCard');
-      if (card && state.adminSettings) card.outerHTML = backupCardHTML(state.adminSettings.backups, note);
+      if (card && state.adminSettings) {
+        card.outerHTML = backupCardHTML(state.adminSettings.backups, note);
+        foldSettings();
+      }
     };
     try {
       const r = await post('/api/admin/backups');
@@ -263,7 +267,10 @@ export const actions = {
   async saveBackupSchedule(form) {
     const show = (note) => {
       const card = $('#backupCard');
-      if (card && state.adminSettings) card.outerHTML = backupCardHTML(state.adminSettings.backups, null, note);
+      if (card && state.adminSettings) {
+        card.outerHTML = backupCardHTML(state.adminSettings.backups, null, note);
+        foldSettings();
+      }
     };
     try {
       const v = await post('/api/admin/backups/schedule', { schedule: form.schedule.value });
@@ -326,7 +333,7 @@ export const actions = {
       async (d) => {
         if (!(await savePrefs(d))) toast('Saved', 'ok');
       },
-      { wide: true },
+      { wide: true, sheet: true },
     );
   },
   leaveClub() {

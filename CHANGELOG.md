@@ -6,9 +6,55 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.18.2 (2026-12-14)
+
+Rounds that end once everyone has rated, a tidier app on phones, and fixes for iPhones and iPads.
+
+### Upgrade notes
+
+- Nothing to change. The database gets one new column (when everyone had rated the round's movie), added by itself at start.
+- Rounds now end early once everyone has rated the movie. It's on by default; to keep the fixed length, untick it in **Settings > Time limits**.
+
+### Added
+
+- **The round ends early once everyone has rated the movie.** When every member in the pick rotation has rated this round's movie, the round ends 24 hours after the last rating (then the recap and the next genre vote, as usual), instead of waiting out the rest of the two weeks. The round page says so ("Everyone has rated it, so the round wraps up early, on ..."). The rules:
+  - It only ever brings the end forward: if the round would end within those 24 hours anyway, nothing changes.
+  - Someone who joins the rotation meanwhile (a new member, or back from a break) puts the usual end back, until they rate too; their rating then starts the 24 hours.
+  - While a second watch night is still ahead, the round keeps its usual end. After that night, a rating saved (or changed) after it began starts the 24 hours.
+  - It never ends in the middle of a group watching together; it waits until they stop.
+  - A star rating counts; the written review stays optional. A rating changed within the 24 hours starts them again (still never later than the usual end).
+  - Admins can switch it off in **Settings > Time limits**.
+
+### Changed
+
+- **The picker's search box says what can be picked:** "Search for any Horror movie you want, or pick a suggestion below" (with the round's genre), so the popular movies under it read as suggestions, not the only choices. Without browsing (OMDb or Radarr search), it says "Search for any Horror movie you want".
+- **Phones: admins' Streams, Members and Settings share one Admin tab** in the bottom bar, which opens a small menu with the three pages. Seven tabs didn't fit across a phone (see Fixed). "Current round" is shortened to **Round** on phones. Members' phones and every computer keep the tabs as before.
+
+- **Shorter, calmer screens, above all on phones.** Long explanations now sit behind a "How ... works" link, so each screen leads with what to do:
+  - **Genre vote:** one line on what to do, then "How voting works". A status line shows your vote, how many have voted and when voting closes. Vote counts only show above zero, and on phones the genres sit three to a row, so the whole list fits without much scrolling.
+  - **Picking:** the search box's example matches the round's genre ("e.g. The Thing, Get Out" for Horror). Skip my turn and Re-run the genre vote are quiet text buttons on one line. On phones the results are compact rows: a small poster beside the title, year, two lines of the plot and the Pick button.
+  - **The round page on phones:** a small poster beside the title, Watch with group and Watch solo side by side, and the second-night offer in one line ("Second night? Thu, Dec 24, 4 PM · Other…"). For admins, **Finish the round now** moved into an **Admin** menu at the top of the movie's card, on every screen, so it can't be tapped by mistake.
+  - **Watch page:** the rating is one line under the video ("Rate Alien ★★★★★ · 2 reviews"), which opens the full form and everyone's reviews; it stays open once opened. "Connecting..." only shows if joining the room takes more than two seconds. On phones an empty chat starts small.
+  - **Library:** "No file" and **Add file** (were "needs a file" and "Attach file"); the cleanup explanation is behind "How this works". On phones each movie is a row like the Reviews page (poster, title and year, the file under it, buttons on the right), without column headers.
+  - **Streams:** while nobody is watching, one line ("Nobody is watching right now") stands in for the three live tiles that all said 0; they come back as soon as someone streams. The notes on buffering and bitrate are behind "How this works", and the chart labels are bigger.
+  - **Members:** one line on the rotation, with the rest (sign-in, admins, Remove) behind "How this works". The switch reads **Picks** (was "In rotation"), and on phones the order arrows are bigger to tap and sit side by side.
+  - **Phones: the name at the top opens a menu** with My settings, Install app and Sign out, instead of three links squeezed beside the logo. Computers are unchanged.
+  - **Settings:** shortcuts at the top jump to each section. Each card folds to its title and a status line ("Using TMDB · tap to change"); a tap or click opens it. Cards with a problem, and Movie info until it's set up, start open, and a field the browser rejects on Save opens its card. On a computer, folded cards sit two to a row; on phones the status tiles sit two to a row with shorter titles. The note on email reminders moved into the Email card.
+  - **My settings on phones** opens as a full-screen page instead of a small box.
+  - **My settings:** the email checkbox now says what it sends ("Email me when voting opens, it's my turn, or the movie is ready") in place of the paragraph above it.
+  - **Phones: Add to calendar** is a full-size button to tap (44 pixels tall).
+  - **No text smaller than 12 pixels.** The ticket's "Picked by" and "Watch by" labels (were about 10 pixels), the NOW SHOWING tag, status chips, the phone tab labels, vote counts and the Streams charts' labels are now at least 12 pixels. The charts are drawn at the width they're shown at, so their labels no longer shrink on a phone.
+
+### Fixed
+
+- **On phones, an admin's bottom bar ran off the screen:** the last tab (Settings) stuck out past the bar's edge, on every iPhone size. With the Admin tab, the bar has five tabs and fits on every phone down to the smallest (320 pixels wide).
+- **On iPhones and iPads, the app's full-screen and quality buttons covered Safari's sound button** in the video's top-right corner (Safari draws its own buttons in the video's top corners). On iPhones and iPads they now sit a little in from the right, clear of Safari's buttons, and show the way Safari's own controls do: while the movie is paused, and for a few seconds after a tap on the video, then they fade while it plays (before, they stayed over the picture the whole time on phones). On iPhones the app's full-screen button is left out: there only the video itself can go full screen, which Safari's own button already does. Computers are unchanged.
+
+- **On iPhones, subtitles could stay hidden while the player said they were on**, until they were turned off and on again. The app left subtitles entirely to the browser, and on iPhones the video's source is set after the page draws (and again when the quality changes), when Safari decides afresh what to show, sometimes leaving its menu out of step with the screen. The app now remembers each member's choice from the CC button on that device and applies it every time the video loads, so on means on, from the start, after a quality change and in full screen. A device where it was never chosen starts with subtitles off, as before (unless the device's accessibility settings ask for captions). Nothing is sent to the server.
+
 ## 1.18.1 (2026-12-13)
 
-A fix for a blank page after updating.
+A fix for a blank page after updating. - tagged scripts with versions so it forces things like cloudflare cache to use the new scripts when updating between builds
 
 ### Upgrade notes
 

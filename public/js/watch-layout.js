@@ -1,5 +1,6 @@
 // The watch page layout: resizing the video and full screen.
 import { $, localStore, sessionStore, toast } from './helpers.js';
+import { isIOS } from './install.js';
 
 export const FS_ICON =
   '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="icon-inline"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
@@ -98,8 +99,40 @@ export function setupLayout() {
   const grip = $('#grip'),
     watch = $('.watch');
   if (!grip || !watch) return;
+  // iPhone and iPad: Safari draws its own buttons in the video's top corners (sound at the top right), so the app's quality
+  // and full-screen buttons sit a little in from the right, clear of it, and show the way Safari's own controls do:
+  // while paused, and for a few seconds after a tap on the video, then fade while it plays (touchControls). On an iPhone
+  // only the video itself can go full screen, which Safari's own button already does, so the app's is left out there.
+  const appleTouch = isIOS();
+  watch.classList.toggle('apple-touch', appleTouch);
+  watch.classList.toggle('video-fs-only', !watch.requestFullscreen && !watch.webkitRequestFullscreen);
   const gone = new AbortController(),
     watchers = [];
+  let touchTimer = null;
+  if (appleTouch) {
+    const wrap = watch.querySelector('.player-wrap'),
+      vid = $('#vid');
+    const menuOpen = () => {
+      const m = $('#qMenu');
+      return !!m && !m.classList.contains('hidden');
+    };
+    const hideLater = () => {
+      clearTimeout(touchTimer);
+      touchTimer = setTimeout(() => {
+        if (vid.paused || menuOpen()) return hideLater(); // stays while paused or choosing
+        wrap.classList.remove('touch-show');
+      }, 3000);
+    };
+    const show = () => {
+      wrap.classList.add('touch-show');
+      hideLater();
+    };
+    if (wrap && vid) {
+      wrap.addEventListener('touchstart', show, { passive: true, signal: gone.signal });
+      for (const ev of ['play', 'pause']) vid.addEventListener(ev, show, { signal: gone.signal });
+      show();
+    }
+  }
   const watchSize = (el, fn) => {
     const ro = new ResizeObserver(fn);
     ro.observe(el);
@@ -107,6 +140,7 @@ export function setupLayout() {
   };
   teardown = () => {
     gone.abort();
+    clearTimeout(touchTimer);
     watchers.forEach((ro) => ro.disconnect());
   };
   const step = (px) => {

@@ -173,7 +173,8 @@ module.exports = function registerAdminRoutes(ctx) {
         throw new HttpError(400, 'Time to pick must be 0 (no limit) to 720 hours');
       if (!Number.isInteger(remind) || remind < 0 || (pickHours > 0 && remind >= pickHours))
         throw new HttpError(400, 'The reminder must come before the deadline (or be 0 for none)');
-      settings.set('timing', { voteHours, pickHours, remindHoursBefore: remind });
+      const endEarly = typeof timing.endEarly === 'boolean' ? timing.endEarly : notifier.timing().endEarly !== false;
+      settings.set('timing', { voteHours, pickHours, remindHoursBefore: remind, endEarly });
     }
   }
 

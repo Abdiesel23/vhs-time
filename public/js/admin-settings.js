@@ -23,11 +23,11 @@ export async function renderAdminSettings() {
       <h2>Settings</h2>
       ${s.movieInfo && !s.movieInfo.provider ? '<div class="card warn-card"><b>Movie search is off.</b> Members can\'t search for movies to pick until you set it up below, in <b>Movie info</b>: a free TMDB key is recommended, or use OMDb or Radarr.</div>' : ''}
       <div class="card" id="statusCard">${statusHTML(adminStatus)}</div>
-      <p class="muted">Members who turn on email reminders (in <b>My settings</b>) are told when genre voting opens, when it's their turn to pick, and when the movie is ready.</p>
       <form id="adminSettingsForm" autocomplete="off">
         ${movieInfoCardHTML(s.movieInfo)}
         <div class="card">
           <div class="row between"><h3 class="m-0">Email (SMTP)</h3>${status(s.emailReady, 'Ready', m.problems && m.problems.length ? 'Not working' : 'Not set up')}</div>
+          <p class="muted small">Members who turn on email reminders (in <b>My settings</b>) are told when genre voting opens, when it's their turn to pick, and when the movie is ready.</p>
 ${
   m.fromEnv
     ? envMailHTML(m)
@@ -56,7 +56,7 @@ ${
         ${radarrCardHTML(s.radarr || {})}
         ${subsCardHTML(s.subtitles)}
 
-        <div class="card">
+        <div class="card" data-summary="Voting ${(s.timing.voteHours ?? 48) ? `${esc(s.timing.voteHours ?? 48)} h` : 'no limit'} · picking ${Number(s.timing.pickHours) ? `${esc(s.timing.pickHours)} h` : 'no limit'}">
           <h3 class="mt-0">Time limits</h3>
           <div class="grid2">
             <div class="field"><label for="tVote">Hours for genre voting</label><input id="tVote" name="voteHours" type="number" min="0" max="336" value="${esc(s.timing.voteHours ?? 48)}"><span class="muted small">Voting closes after this long even if not everyone has voted; the top genre wins (random if nobody voted). 0 means no time limit.</span></div>
@@ -64,11 +64,75 @@ ${
             <div class="field"><label for="tHours">Hours to pick a movie</label><input id="tHours" name="pickHours" type="number" min="0" max="720" value="${esc(s.timing.pickHours)}"><span class="muted small">After this long, their turn is skipped to the next person (they keep their place). 0 means no time limit.</span></div>
             <div class="field"><label for="tRemind">Remind them when this many hours are left</label><input id="tRemind" name="remindHoursBefore" type="number" min="0" max="719" value="${esc(s.timing.remindHoursBefore)}"><span class="muted small">0 means no second reminder.</span></div>
           </div>
+          <label class="check mt-1"><input type="checkbox" name="tEndEarly" ${s.timing.endEarly !== false ? 'checked' : ''}> <span><b>End the round early once everyone has rated the movie</b> <span class="muted">(24 hours after the last rating, so anyone joining meanwhile can catch up. Never later than usual, and not while a second watch night is still ahead.)</span></span></label>
         </div>
         <div class="error" id="settingsErr"></div>
         <div class="row"><button class="primary">Save settings</button></div>
       </form>
       ${backupCardHTML(s.backups)}`;
+  foldSettings();
+}
+// ── section shortcuts, and cards folded to one line ──
+// Each card folds to its title and status ("Using TMDB · tap to change"), so the page shows what needs attention.
+// Cards with a problem, and Movie info until it's set up, stay open. What you open or close stays that way while you're
+// on the page. On a computer, folded cards sit two to a row (CSS).
+const SECTION_NAMES = {
+  'Email (SMTP)': 'Email',
+  'Video quality for streaming': 'Video',
+  'Radarr (get movies automatically)': 'Radarr',
+  'Subtitles (OpenSubtitles)': 'Subtitles',
+};
+const foldChoice = new Map(); // card id -> open (true) or folded (false), as the admin left it
+export function foldSettings() {
+  const cards = [...view.querySelectorAll('#adminSettingsForm > .card, #backupCard')].filter((c) =>
+    c.querySelector('h3'),
+  );
+  const chips = [['statusCard', 'Status']];
+  for (const card of cards) {
+    const h3 = card.querySelector('h3');
+    const title = h3.textContent.trim();
+    if (!card.id)
+      card.id = `set-${title
+        .toLowerCase()
+        .replace(/[^a-z]+/g, '-')
+        .replace(/^-|-$/g, '')}`;
+    chips.push([card.id, SECTION_NAMES[title] || title]);
+    const badge = card.querySelector(':scope > .row.between > .badge, :scope > .row.between > span > .badge');
+    const text = badge ? badge.textContent.trim() : card.dataset.summary || '';
+    const problem = !!badge && (/\b(late|warn)\b/.test(badge.className) || /not working/i.test(text));
+    const needed = card.id === 'movieInfoCard' && /not set up/i.test(text);
+    const open = foldChoice.has(card.id) ? foldChoice.get(card.id) : problem || needed;
+    card.classList.add('fold-card');
+    card.classList.toggle('folded', !open);
+    if (!h3.querySelector('.fold-btn')) {
+      h3.innerHTML = `<button type="button" class="fold-btn" aria-expanded="${open}">${h3.innerHTML}</button>`;
+      const line = document.createElement('p');
+      line.className = 'fold-line muted small';
+      const verb = matchMedia('(hover: hover)').matches ? 'click' : 'tap'; // a mouse clicks, a finger taps
+      line.textContent = `${text ? `${text} · ` : ''}${verb} to ${/not set up/i.test(text) ? 'set up' : 'change'}`;
+      (h3.closest('.row.between') || h3).after(line);
+    }
+  }
+  if (!view.querySelector('.secs')) {
+    const nav = document.createElement('div');
+    nav.className = 'secs';
+    nav.setAttribute('aria-label', 'Settings sections');
+    nav.innerHTML = chips.map(([id, name]) => `<a href="#${id}" data-sec="${id}">${esc(name)}</a>`).join('');
+    view.querySelector('h2').after(nav);
+  }
+  const form = $('#adminSettingsForm');
+  if (form && !form.dataset.folds) {
+    form.dataset.folds = '1';
+    // a required field the browser flags on Save is opened, so the admin can see what it's asking for
+    form.addEventListener('invalid', (e) => setFold(e.target.closest('.fold-card'), true), true);
+  }
+}
+export function setFold(card, open) {
+  if (!card) return;
+  foldChoice.set(card.id, open);
+  card.classList.toggle('folded', !open);
+  const b = card.querySelector('.fold-btn');
+  if (b) b.setAttribute('aria-expanded', String(open));
 }
 // ── backups card ──
 const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -159,7 +223,7 @@ function diskTile(label, d) {
   const used = 1 - d.free / d.total,
     low = d.free < 20e9 || d.free / d.total < 0.1;
   return `<div class="tile"><h4>${label}</h4><b>${gb(d.free)} free</b> <span class="muted small">of ${gb(d.total)}</span>
-      <div class="meter ${low ? 'warn' : ''}"><i style="width:${Math.round(used * 100)}%"></i></div>${low ? '<p class="small error">Running low. A converted movie can take several GB.</p>' : ''}</div>`;
+      <div class="meter ${low ? 'warn' : ''}"><i style="width:${Math.round(used * 100)}%"></i></div>${low ? '<p class="small error">Running low.<span class="label-long"> A converted movie can take several GB.</span></p>' : ''}</div>`;
 }
 function statusHTML(st) {
   if (!st) return '<div class="row between"><h3 class="m-0">Status</h3></div><p class="muted">Loading...</p>';
@@ -175,8 +239,8 @@ function statusHTML(st) {
       ${st.lockedSecrets && st.lockedSecrets.length ? `<p class="small error mt-2"><b>Saved settings that can't be unlocked:</b> ${esc(st.lockedSecrets.join(', '))}. ${esc(st.lockedSecretsAdvice || '')}</p>` : ''}
       <div class="status-grid mt-3">
         ${diskTile('Media folder', st.disk.media)}
-        ${diskTile('App data and converted copies', st.disk.data)}
-        <div class="tile"><h4>Video preparation</h4>${conv}${c.limits ? `<p class="small muted">Limit: ${c.limits.maxHeight ? c.limits.maxHeight + 'p' : 'original size'} · ${c.limits.maxMbps ? c.limits.maxMbps + ' Mbps' : 'no bitrate limit'}${c.limits.ladder !== false ? ' · plus 720p and 480p' : ''}</p>` : ''}${c.queued ? `<p class="small muted">${c.queued} more waiting</p>` : ''}
+        ${diskTile('<span class="label-long">App data and converted copies</span><span class="label-short">App data</span>', st.disk.data)}
+        <div class="tile"><h4><span class="label-long">Video preparation</span><span class="label-short">Converting</span></h4>${conv}${c.limits ? `<p class="small muted">Limit: ${c.limits.maxHeight ? c.limits.maxHeight + 'p' : 'original size'} · ${c.limits.maxMbps ? c.limits.maxMbps + ' Mbps' : 'no bitrate limit'}${c.limits.ladder !== false ? ' · plus 720p and 480p' : ''}</p>` : ''}${c.queued ? `<p class="small muted">${c.queued} more waiting</p>` : ''}
           <p class="small">${c.ffmpeg ? (c.ffmpeg.ok ? badge(true, 'ffmpeg ok') : badge(false, 'no ffmpeg')) : ''} ${c.gpu ? (c.gpu.off ? '<span class="badge">CPU</span>' : badge(c.gpu.ok, c.gpu.ok ? `GPU ok${{ nvenc: ' (NVIDIA)', qsv: ' (Intel)', vaapi: ' (VAAPI)' }[c.hwaccel] || ''}` : 'GPU failed')) : ''}</p>
           ${c.gpu && !c.gpu.ok && !c.gpu.off ? `<p class="small error">${esc(c.gpu.message)}</p>` : c.gpu && c.gpu.ok && /VAAPI|Quick Sync/.test(c.gpu.message) ? `<p class="small muted">${esc(c.gpu.message)}</p>` : ''}
           ${c.failed.length ? `<p class="small error">Could not prepare: ${esc(c.failed.map((f) => f.title).join(', '))}</p>` : ''}</div>
@@ -214,7 +278,7 @@ function statusHTML(st) {
         <div class="tile"><h4>Cleanup</h4>${cl.enabled ? `<b>On</b> <span class="muted small">keeps the last ${cl.keepRounds} rounds</span>` : '<b>Off</b>'}
           ${cl.last ? `<p class="small muted">Checked ${ago(cl.last.at)}${cl.last.removed.length ? `, removed ${esc(cl.last.removed.join(', '))}` : ', nothing to remove'}</p>` : ''}
           ${cl.last && cl.last.sharedMedia ? "<p class=\"small error\">The media folder looks shared with your main library (more than 20 videos the club isn't using), so movies attached by hand aren't deleted, only the app's own copies. Give the club its own media folder.</p>" : ''}</div>
-        ${st.visitor ? `<div class="tile"><h4>Visitor addresses</h4>${visitorTileHTML(st.visitor)}</div>` : ''}
+        ${st.visitor ? `<div class="tile"><h4><span class="label-long">Visitor addresses</span><span class="label-short">Visitors</span></h4>${visitorTileHTML(st.visitor)}</div>` : ''}
         <div class="tile"><h4>App</h4><b>Up ${st.uptimeSec < 3600 ? Math.round(st.uptimeSec / 60) + ' min' : st.uptimeSec < 86400 ? Math.round(st.uptimeSec / 3600) + ' h' : Math.round(st.uptimeSec / 86400) + ' days'}</b> <span class="muted small">v${esc(st.version)}</span>
           <p class="small">${!st.movieSearch ? badge(false, 'No movie search') : st.movieInfo && st.movieInfo.fallback ? badge(false, `Movie search: ${esc(MI_NAMES[st.movieInfo.fallback.to])} standing in`) : st.movieInfo && st.movieInfo.health && !st.movieInfo.health.ok ? badge(false, `Movie search: ${esc(st.movieInfo.name)} not working`) : badge(true, `Movie search: ${esc((st.movieInfo && st.movieInfo.name) || 'TMDB')}`)}</p>
           ${st.movieInfo && st.movieInfo.fallback ? `<p class="small muted">${esc(MI_NAMES[st.movieInfo.fallback.from])} isn't working, see Movie info below</p>` : ''}
@@ -289,7 +353,7 @@ function videoCardHTML(v) {
     [480, '480p'],
   ];
   return `
-        <div class="card">
+        <div class="card" data-summary="Up to ${v.maxHeight ? `${esc(v.maxHeight)}p` : 'original size'} · ${Number(v.maxMbps) ? `${esc(v.maxMbps)} Mbps` : 'no bitrate limit'}">
           <h3 class="mt-0">Video quality for streaming</h3>
           <p class="muted small">Big rips are re-encoded into a smaller copy so lots of people can watch at once without buffering. Your original file is never changed.
             Each viewer streams at up to this rate, so <b>10 people need about 10 × the limit</b> of upload speed. For 1080p: <b>6 Mbps</b> looks good and leaves plenty of headroom (recommended), 8 to 10 is excellent, and below 4 dark or grainy scenes start to look blocky.</p>
@@ -581,6 +645,7 @@ export function readAdminForm() {
       voteHours: Number(fd.get('voteHours')),
       pickHours: Number(fd.get('pickHours')),
       remindHoursBefore: Number(fd.get('remindHoursBefore')),
+      endEarly: fd.get('tEndEarly') === 'on',
     },
     video: {
       maxMbps: Number(fd.get('maxMbps')),

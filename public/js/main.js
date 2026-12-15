@@ -11,7 +11,8 @@ import { installFirst } from './my-settings.js';
 import { flushPos } from './party.js';
 import { setQuality } from './quality.js';
 import { refresh } from './realtime.js';
-import { navigate } from './router.js';
+import { adminMenu, adminMenuOpen, navigate } from './router.js';
+import { setFold } from './admin-settings.js';
 import { reviewsCache } from './state.js';
 import { applyLayout, onFsChange } from './watch-layout.js';
 
@@ -19,7 +20,41 @@ renameOldKeys();
 if (localStore.get('vhs-watch-mode') === 'solo') state.watchMode = 'solo';
 window.addEventListener('hashchange', navigate);
 setInterval(tickDeadline, 20_000);
+function meMenu(open, focus) {
+  const menu = $('#meMenu'),
+    btn = $('#meBtn');
+  if (!menu || !btn) return;
+  menu.classList.toggle('open', !!open);
+  btn.setAttribute('aria-expanded', String(!!open));
+  if (open && focus) menu.querySelector('button:not(.hidden)').focus();
+  if (!open && focus) btn.focus();
+}
+const meMenuOpen = () => !!$('#meMenu') && $('#meMenu').classList.contains('open');
 document.addEventListener('click', (e) => {
+  // phones: the Admin tab opens its menu; any other tap closes it (a page in it is opened by its link)
+  if (e.target.closest('#adminTab')) adminMenu(!adminMenuOpen(), e.detail === 0);
+  else if (adminMenuOpen()) adminMenu(false);
+  // phones: the name in the header opens My settings / Install app / Sign out; any other tap closes it
+  if (e.target.closest('#meBtn')) meMenu(!meMenuOpen(), e.detail === 0);
+  else if (meMenuOpen()) meMenu(false);
+  // the round card's Admin menu closes on a tap anywhere else
+  document.querySelectorAll('details.card-menu[open]').forEach((d) => {
+    if (!d.contains(e.target)) d.open = false;
+  });
+  // Settings on a phone: a card's title folds or opens it; a section shortcut opens its card and scrolls to it
+  const fold = e.target.closest('.fold-btn');
+  if (fold) setFold(fold.closest('.fold-card'), fold.closest('.fold-card').classList.contains('folded'));
+  const sec = e.target.closest('.secs a[data-sec]');
+  if (sec) {
+    e.preventDefault(); // not a page address
+    const card = document.getElementById(sec.dataset.sec);
+    if (card && card.classList.contains('fold-card')) setFold(card, true);
+    if (card)
+      card.scrollIntoView({
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+        block: 'start',
+      });
+  }
   const menu = $('#qMenu'),
     btn = $('#qBtn');
   if (!menu || !btn) return;
@@ -41,6 +76,13 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && adminMenuOpen()) adminMenu(false, true);
+  if (e.key === 'Escape' && meMenuOpen()) meMenu(false, true);
+  const cm = document.querySelector('details.card-menu[open]');
+  if (e.key === 'Escape' && cm) {
+    cm.open = false;
+    cm.querySelector('summary').focus();
+  }
   if (e.key === 'Escape') {
     const menu = $('#qMenu');
     if (menu && !menu.classList.contains('hidden')) {

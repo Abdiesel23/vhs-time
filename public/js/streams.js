@@ -198,6 +198,9 @@ function roundCard(r) {
     </div>`;
 }
 
+let howOpen = false;
+let chartW = 0; // the charts' width on screen, measured after drawing
+window.addEventListener('resize', () => (chartW = 0)); // a turned phone or a resized window: measure again
 function drawStreams() {
   const d = streamsData;
   if (!d) return;
@@ -205,16 +208,25 @@ function drawStreams() {
   const tv = live.filter((s) => s.kind === 'tv').length;
   const tile = (label, value, note) =>
     `<div class="tile"><h4>${label}</h4><div class="hero-num">${value}</div>${note ? `<p class="small muted">${note}</p>` : ''}</div>`;
-  const width = Math.max(320, Math.round((view.clientWidth || 800) - 48));
+  // the charts are drawn at the width they're shown at, so their labels stay their real size (12px), not scaled down
+  const width = chartW || Math.max(260, Math.round((view.clientWidth || 800) - 48));
   const keepScroll = window.scrollY;
   view.innerHTML = `
-      <div class="weekhead"><h2>Streams</h2><span class="muted small">Live, updates every few seconds.</span></div>
+      <div class="weekhead"><h2>Streams</h2></div>
+      <p class="muted mb-2">How much the club streams, live.</p>
+      <details class="how mb-3" id="streamsHow" ${howOpen ? 'open' : ''}><summary>How this works</summary>
+        <p class="muted small">The page updates every few seconds. Players download ahead, so someone watching can look idle for a minute while their buffer is full. "On the Watch page" counts everyone with the player open, paused or not. Each viewer uses up to about ${esc(d.limits.maxMbps || 6)} Mbps at 1080p, less on 720p and 480p.</p>
+      </details>
       <div class="status-grid streams-tiles">
-        ${tile('Live bandwidth', fmtRate(d.totalBps), `${live.length ? `about ${fmtRate(d.totalBps / live.length)} per stream` : 'nobody is downloading right now'}`)}
+        ${
+          live.length || d.viewers.length || d.totalBps
+            ? `${tile('Live bandwidth', fmtRate(d.totalBps), `${live.length ? `about ${fmtRate(d.totalBps / live.length)} per stream` : 'nobody is downloading right now'}`)}
         ${tile('Streams', String(live.length), live.length ? `right now${tv ? ` · ${tv} on a TV` : ''}` : 'none right now')}
-        ${tile('On the Watch page', String(d.viewers.length), d.viewers.length ? `${d.viewers.filter((v) => v.mode === 'group').length} with the group, ${d.viewers.filter((v) => v.mode === 'solo').length} solo` : 'nobody right now')}
-        ${tile('Sent, last 30 days', fmtBytes(d.sent30), `about ${fmtBytes(d.sent30 / 30)} a day`)}
-        ${tile('Busiest, last 30 days', fmtRate(d.busiest.bps), d.busiest.at ? `${esc(when(d.busiest.at))} (busiest minute)` : 'nothing streamed yet')}
+        ${tile('On the Watch page', String(d.viewers.length), d.viewers.length ? `${d.viewers.filter((v) => v.mode === 'group').length} with the group, ${d.viewers.filter((v) => v.mode === 'solo').length} solo` : 'nobody right now')}`
+            : `<div class="tile idle-now"><span class="dot" aria-hidden="true"></span><div><b>Nobody is watching right now</b><p class="small muted m-0">Live bandwidth, streams and who's on the Watch page show here while someone watches.</p></div></div>`
+        }
+        ${tile('Sent, <span class="label-long">last </span>30 days', fmtBytes(d.sent30), `about ${fmtBytes(d.sent30 / 30)} a day`)}
+        ${tile('Busiest<span class="label-long">, last 30 days</span>', fmtRate(d.busiest.bps), d.busiest.at ? `${esc(when(d.busiest.at))} (busiest minute)` : 'nothing streamed yet')}
       </div>
       <div class="card">
         <div class="row between mt-0 mb-2"><h3 class="m-0">Data sent per day, last 30 days</h3><span class="muted small" id="dayTip">Tap or hover a day</span></div>
@@ -225,10 +237,15 @@ function drawStreams() {
       <div class="card">
         <div class="row between mt-0 mb-2"><h3 class="m-0">Total bandwidth, last 30 minutes</h3><span class="muted small" id="chartTip"></span></div>
         <div class="chart-wrap">${lineChart(d.series, { id: 'totalChart', w: width })}</div>
-        <p class="muted small mt-3 mb-0">Players download ahead, so someone watching can look idle for a minute while their buffer is full. "On the Watch page" counts everyone with the player open, paused or not. Each viewer uses up to about ${esc(d.limits.maxMbps || 6)} Mbps at 1080p, less on 720p and 480p.</p>
       </div>
       ${d.viewers.length ? `<div class="card"><h3 class="mt-0">On the Watch page</h3>${d.viewers.map((v) => `<p class="small mt-1 mb-1"><b>${esc(v.username)}</b> · ${esc(v.title || '')} · ${v.mode === 'group' ? 'with the group' : 'solo'} <span class="muted">· ${esc(v.device)}</span></p>`).join('')}</div>` : ''}`;
+  $('#streamsHow').addEventListener('toggle', (e) => (howOpen = e.target.open)); // stays open across the refreshes
   window.scrollTo(0, keepScroll);
+  const shown = Math.round($('.chart-wrap').clientWidth);
+  if (shown && Math.abs(shown - width) > 1) {
+    chartW = shown;
+    return drawStreams(); // once more, at the width they're shown at
+  }
   hookChart();
   hookDays();
 }

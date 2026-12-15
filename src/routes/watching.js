@@ -20,7 +20,7 @@ module.exports = function registerWatchingRoutes(ctx) {
     isReady,
     mediaPath,
     posters,
-    roundEndMs,
+    roundEndsAt,
     streamHistory,
     subsVtt,
     videoLimits,
@@ -122,7 +122,7 @@ module.exports = function registerWatchingRoutes(ctx) {
       const m = getMovie(round.movieId);
       round.movie = m ? { id: m.id, title: m.title, year: m.year } : null;
       round.readyAt = w.ready_at || w.picked_at || null;
-      const end = roundEndMs(w);
+      const end = roundEndsAt(w);
       round.endsAt = end ? new Date(end).toISOString() : null;
     }
     return { days, sent30: days.reduce((n, d) => n + d.bytes, 0), busiest, round };

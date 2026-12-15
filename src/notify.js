@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 
 const DEFAULT_MAIL = { host: 'smtp.gmail.com', port: 587, secure: false, user: '', from: '', fromName: '' };
-const DEFAULT_TIMING = { voteHours: 48, pickHours: 48, remindHoursBefore: 24 };
+const DEFAULT_TIMING = { voteHours: 48, pickHours: 48, remindHoursBefore: 24, endEarly: true };
 
 // At most 254 characters, the longest an email address can be.
 const EMAIL_RE = /^(?=.{3,254}$)[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

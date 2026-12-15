@@ -59,6 +59,7 @@ export function seekToast(who, secs) {
 export function modal(html, onSubmit, opts = {}) {
   const dlg = document.createElement('dialog');
   if (opts.wide) dlg.className = 'wide';
+  if (opts.sheet) dlg.classList.add('sheet'); // phones: a full-screen page instead of a box
   dlg.innerHTML = `<form method="dialog">${html}<div class="error" id="merr"></div>
       <div class="row end">${opts.required ? '' : `<button type="button" data-close>${opts.cancel || 'Cancel'}</button>`}${onSubmit ? `<button class="${opts.danger ? 'danger' : 'primary'}">${opts.submit || 'Save'}</button>` : ''}</div></form>`;
   document.body.append(dlg);

@@ -25,19 +25,42 @@
     <header id="top" class="hidden">
       <a class="brand" href="#/home"><span id="markslot"></span><span id="brand" class="wordmark">VHS Time</span></a>
       <nav id="nav">
-        <a href="#/home" data-route="home">Current round</a>
+        <a href="#/home" data-route="home"
+          ><span class="label-long">Current round</span><span class="label-short">Round</span></a
+        >
         <a href="#/watch" data-route="watch">Watch</a>
         <a href="#/reviews" data-route="reviews">Reviews</a>
         <a href="#/library" data-route="library">Library</a>
-        <a href="#/streams" data-route="streams" class="admin-only">Streams</a>
-        <a href="#/members" data-route="members" class="admin-only">Members</a>
-        <a href="#/settings" data-route="settings" class="admin-only">Settings</a>
+        <a href="#/streams" data-route="streams" class="admin-only admin-link">Streams</a>
+        <a href="#/members" data-route="members" class="admin-only admin-link">Members</a>
+        <a href="#/settings" data-route="settings" class="admin-only admin-link">Settings</a>
+        <!-- phones: the three admin pages share one tab, which opens a small menu (#adminMenu) -->
+        <button
+          type="button"
+          class="admin-only admin-tab"
+          id="adminTab"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-controls="adminMenu"
+        >
+          Admin
+        </button>
       </nav>
+      <div class="admin-menu hidden" id="adminMenu" role="menu" aria-label="Admin pages">
+        <a href="#/streams" role="menuitem" data-route="streams">Streams</a>
+        <a href="#/members" role="menuitem" data-route="members">Members</a>
+        <a href="#/settings" role="menuitem" data-route="settings">Settings</a>
+      </div>
       <div class="me">
         <span id="meName"></span>
-        <button class="link hidden" id="installBtn" data-act="installApp">Install app</button>
-        <button class="link" data-act="mySettings">My settings</button>
-        <button class="link" data-act="logout">Sign out</button>
+        <button class="link me-btn" id="meBtn" aria-expanded="false" aria-controls="meMenu">
+          <span id="meBtnName"></span> <span aria-hidden="true">▾</span>
+        </button>
+        <div class="me-links" id="meMenu">
+          <button class="link hidden" id="installBtn" data-act="installApp">Install app</button>
+          <button class="link" data-act="mySettings">My settings</button>
+          <button class="link" data-act="logout">Sign out</button>
+        </div>
       </div>
     </header>
 

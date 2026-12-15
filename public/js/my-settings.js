@@ -45,7 +45,7 @@ export function prefsFieldsHTML(first) {
   const n = state.S.notify || {};
   const emailNote = n.emailReady
     ? ''
-    : '<p class="muted small mt-1 mb-0">Email reminders are not switched on yet. An admin can set them up in Settings, and yours will start working then.</p>';
+    : '<p class="muted small mt-1 mb-0">Not switched on by an admin yet; yours will start when it is.</p>';
   return `
       <fieldset class="choice">
         <legend>Do you want to take turns picking the movie?</legend>
@@ -54,8 +54,7 @@ export function prefsFieldsHTML(first) {
       </fieldset>
       <fieldset class="choice">
         <legend>Email reminders</legend>
-        <p class="muted small mt-0 mb-2">You'll get an email when <b>genre voting opens</b> for a new round, when <b>it's your turn to pick</b> a movie, and when <b>the movie is ready</b> to watch (with the suggested watch night).</p>
-        <label class="check"><input type="checkbox" name="notifyEmail" ${state.me.notifyEmail || (first && state.me.contactEmail) ? 'checked' : ''}> Email me these reminders</label>
+        <label class="check"><input type="checkbox" name="notifyEmail" ${state.me.notifyEmail || (first && state.me.contactEmail) ? 'checked' : ''}> <span>Email me when <b>voting opens</b>, <b>it's my turn</b>, or <b>the movie is ready</b></span></label>
         <div class="field mt-2 mb-3"><label for="pfEmail">Email address</label><input id="pfEmail" name="contactEmail" type="email" autocomplete="email" value="${esc(state.me.contactEmail)}" placeholder="you@example.com"></div>${emailNote}
         </fieldset>
       ${pushFieldsHTML(first)}

@@ -478,13 +478,70 @@ function createRounds({
   // ───────────────────────── Ending a round ─────────────────────────
   // The round ends by itself once its time is up; admins can also finish it (src/routes/rounds.js).
 
+  // ── Ending early: once everyone in the pick rotation has rated the movie, the round ends 24 hours after the last
+  // rating, so nobody waits out the rest of the two weeks. It only ever brings the end forward: if the round would end
+  // within those 24 hours anyway, nothing changes. Someone joining the rotation (a new member, or back from a break)
+  // puts it back to the usual end until they rate too. While a second watch night is still ahead it doesn't apply;
+  // after that night, a rating saved (or changed) after it began starts the 24 hours. Admins can switch it off.
+  const EARLY_END_AFTER_MS = 24 * 3600e3;
+  const rotationIds = () =>
+    db
+      .prepare('SELECT id FROM users WHERE active = 1 AND away = 0')
+      .all()
+      .map((u) => u.id);
+  /** Whether everyone in the rotation has rated the round's movie, and when the last of their ratings was saved. */
+  function ratedByAll(w) {
+    const ids = rotationIds();
+    if (!w || !w.movie_id || !ids.length) return { all: false, lastMs: null };
+    const rows = db
+      .prepare(
+        `SELECT r.updated_at FROM reviews r JOIN users u ON u.id = r.user_id
+         WHERE r.movie_id = ? AND u.active = 1 AND u.away = 0`,
+      )
+      .all(w.movie_id);
+    const lastMs = rows.reduce((max, r) => Math.max(max, Date.parse(r.updated_at) || 0), 0) || null;
+    return { all: rows.length === ids.length, lastMs };
+  }
+  /** Keeps all_rated_at: set when the rotation's last rating comes in, cleared when someone joins who hasn't rated. */
+  function trackRatings(w) {
+    if (!w || w.status !== 'watching') return w;
+    const { all } = ratedByAll(w);
+    if (all && !w.all_rated_at) db.prepare('UPDATE weeks SET all_rated_at = ? WHERE id = ?').run(now(), w.id);
+    else if (!all && w.all_rated_at) db.prepare('UPDATE weeks SET all_rated_at = NULL WHERE id = ?').run(w.id);
+    else return w;
+    return getWeek(w.id);
+  }
+  /** When the round ends early (ms), or null if it doesn't: see above. */
+  function earlyEndMs(w) {
+    if (!w || w.status !== 'watching' || !w.all_rated_at || notifier.timing().endEarly === false) return null;
+    const end = roundEndMs(w);
+    const { all, lastMs } = ratedByAll(w);
+    if (!end || !all || !lastMs) return null;
+    const night2 = w.watch_night2 ? Date.parse(w.watch_night2) : null;
+    if (night2 && (Date.now() < night2 || lastMs < night2)) return null; // the second night is ahead, or nobody rated since
+    const at = Math.max(Date.parse(w.all_rated_at), lastMs) + EARLY_END_AFTER_MS;
+    return at < end ? at : null; // only ever earlier
+  }
+  /** When the round ends: its usual end, or earlier once everyone has rated (ms; null while the movie isn't ready). */
+  const roundEndsAt = (w) => earlyEndMs(w) || roundEndMs(w);
+
   /** Runs every minute: when the round's time is up, it wraps and the next genre vote opens. */
   function checkRoundEnd() {
-    const w = currentWeek();
-    if (!w || w.status !== 'watching') return; // a pick still waiting for its file is left for an admin to sort out
+    const before = currentWeek();
+    if (!before || before.status !== 'watching') return; // a pick still waiting for its file is left for an admin to sort out
+    const w = trackRatings(before);
+    if (w !== before) broadcastState(); // pages show (or stop showing) the early end
     const end = roundEndMs(w);
-    if (!end || Date.now() < end) return;
-    console.log('The round is over; starting the next one.');
+    const early = earlyEndMs(w);
+    if (early && Date.now() >= early && !(end && Date.now() >= end)) {
+      const p = parties.get(w.id);
+      if (p && p.playing) return; // never in the middle of a group watching: once they stop
+      const m = getMovie(w.movie_id);
+      console.log(`Everyone has rated ${m ? m.title : 'the movie'}; ending the round early and starting the next one.`);
+    } else {
+      if (!end || Date.now() < end) return;
+      console.log('The round is over; starting the next one.');
+    }
     finishRound(w);
     reconcile();
     broadcastState();
@@ -539,6 +596,9 @@ function createRounds({
     unlockPicker,
     voteCounts,
     checkRoundEnd,
+    earlyEndMs,
+    roundEndsAt,
+    trackRatings,
     checkTurnDeadline,
     checkVoteDeadline,
     closeVoting,

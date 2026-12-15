@@ -55,7 +55,7 @@ test('when every card is fine, everything is saved', async () => {
   assert.equal(s.discord.invite, 'https://discord.gg/abc123');
   assert.equal(s.mail.host, 'smtp.example.com');
   assert.equal(s.mail.hasPassword, true);
-  assert.deepEqual(s.timing, { voteHours: 48, pickHours: 48, remindHoursBefore: 12 });
+  assert.deepEqual(s.timing, { voteHours: 48, pickHours: 48, remindHoursBefore: 12, endEarly: true }); // not sent: kept on
   assert.equal(s.video.maxHeight, 1080);
 });
 

@@ -20,14 +20,18 @@ function dueBadge(w) {
   if (!w || !w.dueAt) return '';
   const ms = Date.parse(w.dueAt) - Date.now();
   const d = new Date(w.dueAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const tip = `Each round lasts ${state.cfg.intervalDays} days from when the movie is ready to watch. Then the next genre vote opens automatically.`;
+  const tip = w.endsEarly
+    ? 'Everyone has rated the movie, so the round ends early: 24 hours after the last rating.'
+    : `Each round lasts ${state.cfg.intervalDays} days from when the movie is ready to watch. Then the next genre vote opens automatically.`;
   if (ms <= 0) return `<span class="badge late" title="${esc(tip)}">Round time is up</span>`;
   const days = Math.ceil(ms / 864e5);
   return `<span class="badge" title="${esc(tip)}">Watch by ${d} · ${days > 1 ? plural(days, 'day') + ' left' : 'last day'}</span>`;
 }
 // Once a movie is picked, the round's heading becomes a rental tag: who picked the movie and when to watch it by.
 function rentalTagHTML(w) {
-  const tip = `Each round lasts ${state.cfg.intervalDays} days from when the movie is ready to watch. Then the next genre vote opens automatically.`;
+  const tip = w.endsEarly
+    ? 'Everyone has rated the movie, so the round ends early: 24 hours after the last rating.'
+    : `Each round lasts ${state.cfg.intervalDays} days from when the movie is ready to watch. Then the next genre vote opens automatically.`;
   let by = '';
   if (w.dueAt) {
     const ms = Date.parse(w.dueAt) - Date.now();
@@ -130,6 +134,7 @@ function votingHTML(w) {
   const v = w.voting;
   const max = Math.max(1, ...v.genres.map((g) => g.votes));
   const mine = (v.myVote || '').toLowerCase();
+  const voted = v.genres.reduce((n, g) => n + g.votes, 0);
   const genres = v.genres
     .map(
       (g) => `
@@ -137,7 +142,7 @@ function votingHTML(w) {
         <span class="bar" style="--w:${(g.votes / max) * 100}%"></span>
         <span class="g-ico" aria-hidden="true">${genreIcon(g.genre)}</span>
         <span class="g-name">${esc(g.genre)}</span>
-        <span class="g-votes">${plural(g.votes, 'vote')}</span>
+        ${g.votes ? `<span class="g-votes">${plural(g.votes, 'vote')}</span>` : ''}
       </button>`,
     )
     .join('');
@@ -146,8 +151,9 @@ function votingHTML(w) {
       ${stepsHTML('voting')}
       <div class="card">
         <h3>What genre should we watch next?</h3>
-        <p class="muted">Everyone votes for a genre. Voting closes ${v.deadlineAt ? 'when time runs out, or sooner once' : 'once'} every member in the rotation has voted, and the genre with the most votes wins (ties are settled randomly; if nobody votes, the genre is random). Then the next person in line searches for a movie in that genre.</p>
-        ${v.deadlineAt ? `<p class="muted small mt-neg mb-3"><span class="badge" id="deadline" data-at="${esc(v.deadlineAt)}" data-verb="Voting closes"></span></p>` : ''}
+        <p class="muted mt-0 mb-2">Vote for a genre. The most votes wins, then the next person in line picks a movie.</p>
+        <details class="how"><summary>How voting works</summary><p class="muted small">Voting closes ${v.deadlineAt ? 'when time runs out, or sooner once' : 'once'} every member in the rotation has voted, and the genre with the most votes wins. Ties are settled randomly, and if nobody votes, the genre is random. You can change your vote until voting closes.</p></details>
+        <p class="small vote-status">${v.myVote ? `<b>You voted ${esc(v.myVote)}</b> · ` : ''}${voted} of ${voted + v.waitingOn.length} voted${v.deadlineAt ? ` · <span class="badge" id="deadline" data-at="${esc(v.deadlineAt)}" data-verb="closes"></span>` : ''}</p>
         <div class="genres">${genres}</div>
         <p class="muted small mt-4">${v.waitingOn.length ? `Still to vote: ${esc(v.waitingOn.join(', '))}` : 'Everyone has voted.'}</p>
         ${state.me.isAdmin ? `<button data-act="closeVoting">Close voting now</button>` : ''}
@@ -168,6 +174,28 @@ export function tickDeadline() {
   el.classList.toggle('late', ms <= 0 || ms < 6 * 3600e3);
 }
 // ── home: picking, and movie search ──
+// Two well-known titles per genre for the search box's example, so it shows the kind of movie the round wants.
+const GENRE_EXAMPLES = {
+  action: 'Die Hard, Mad Max: Fury Road',
+  adventure: 'Raiders of the Lost Ark, Jurassic Park',
+  animation: 'Spirited Away, Toy Story',
+  comedy: 'Airplane!, Superbad',
+  crime: 'Heat, The Godfather',
+  documentary: 'Free Solo, Man on Wire',
+  drama: 'The Shawshank Redemption, Moonlight',
+  family: 'Paddington 2, The Princess Bride',
+  fantasy: 'The Lord of the Rings, Pan\u2019s Labyrinth',
+  history: 'Lincoln, Schindler\u2019s List',
+  horror: 'The Thing, Get Out',
+  music: 'Whiplash, Amadeus',
+  mystery: 'Knives Out, Zodiac',
+  romance: 'Before Sunrise, When Harry Met Sally',
+  'science fiction': 'Blade Runner, Arrival',
+  thriller: 'Se7en, Prisoners',
+  war: 'Saving Private Ryan, 1917',
+  western: 'Unforgiven, True Grit',
+};
+const genreExamples = (genre) => GENRE_EXAMPLES[String(genre || '').toLowerCase()] || 'a title';
 function pickingHTML(w) {
   const p = w.picking;
   const isPicker = !!(w.picker && w.picker.id === state.me.id);
@@ -206,7 +234,7 @@ function pickingHTML(w) {
           <button data-act="setPicker" class="self-end">Hand over the pick</button></div>`
             : ''
         }
-        <div class="row mt-4">
+        <div class="row mt-3 text-actions">
           ${w.picker && (isPicker || state.me.isAdmin) ? `<button data-act="skip">${isPicker ? 'Skip my turn' : 'Skip ' + esc(w.picker.username) + "'s turn"}</button>` : ''}
           ${state.me.isAdmin && anySkipped ? '<button data-act="resetSkips">Let skippers have another go</button>' : ''}
           ${state.me.isAdmin ? '<button data-act="reopenVoting">Re-run the genre vote</button>' : ''}
@@ -214,8 +242,8 @@ function pickingHTML(w) {
       </div>
       ${searchOff() ? `<div class="card"><p class="m-0"><b>Movie search isn't set up yet.</b> ${state.me.isAdmin ? 'Add a free TMDB key (recommended) or an OMDb key, or switch on Radarr, in <a href="#/settings">Settings &gt; Movie info</a>.' : 'An admin needs to set it up in Settings first.'}</p></div>` : ''}
       <form id="searchForm" class="row mb-4" role="search" ${searchOff() ? 'hidden' : ''}>
-        <div class="grow"><label for="pickQ">${!state.S.search || state.S.search.browse ? `Search by title, or browse popular ${esc(w.genre)} movies` : `Search by title (${esc(w.genre)} movies only)`}</label>
-          <input id="pickQ" type="search" value="${esc(state.ps.q)}" placeholder="e.g. The Big Lebowski" autocomplete="off"></div>
+        <div class="grow"><label for="pickQ">${!state.S.search || state.S.search.browse ? `Search for any ${esc(w.genre)} movie you want, or pick a suggestion below` : `Search for any ${esc(w.genre)} movie you want`}</label>
+          <input id="pickQ" type="search" value="${esc(state.ps.q)}" placeholder="e.g. ${esc(genreExamples(w.genre))}" autocomplete="off"></div>
         <button class="primary self-end">Search</button>
       </form>
       <div id="results"></div>`;
@@ -350,9 +378,9 @@ function awaitingHTML(w) {
       ${stepsHTML('awaiting')}
       <div class="card hero">
         ${posterHTML(m)}
-        <div>
+        <div class="hero-main">
           <h2>${esc(m.title)} <span class="muted fs-1">${m.year || ''}</span></h2>
-          ${m.runtime ? `<div class="muted small mt-neg mb-2">${runtimeBadge(m.runtime)}</div>` : ''}
+          ${m.runtime ? `<div class="muted small mt-neg mb-2 hero-runtime">${runtimeBadge(m.runtime)}</div>` : ''}
           <div class="meta">
             <span class="badge accent">${esc(w.genre)}</span>
             ${prepBadge(m.prep, m.fetch && m.fetch.active ? 'Radarr is getting it' : 'Waiting for the video file')}
@@ -421,6 +449,12 @@ const fmtNight = (iso) =>
 export const nextNight = (w) => (w.watchNights || []).find((n) => !n.past);
 export const snForm = { open: false, value: '' };
 // Suggested group nights: the automatic one, plus an optional second one the picker can add for the round's second week.
+const fmtShort = (iso) => {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined });
+  return `${day}, ${time}`;
+};
 function watchNightHTML(w) {
   const nights = w.watchNights || [];
   const sn = w.secondNight;
@@ -445,12 +479,10 @@ function watchNightHTML(w) {
   const offer =
     sn && !hasSecond
       ? `
-      <div class="second-night">
-        <p class="small mt-0 mb-2"><b>Want a second group night?</b> <span class="muted">${w.picker && w.picker.id === state.me.id ? 'You picked the movie, so you can add' : `${esc(w.picker ? w.picker.username : 'The picker')} picked the movie and can add one; as an admin, you can too. Add`} one more watch night in the round's second week. Totally optional.</span></p>
-        <div class="row m-0">
-          ${sn.suggest ? `<button type="button" class="sm primary" data-act="secondNightSet" data-at="${esc(sn.suggest)}">Same time next week: ${esc(fmtNight(sn.suggest))}</button>` : ''}
-          <button type="button" class="sm" data-act="secondNightEdit">${sn.suggest ? 'Choose another time' : 'Choose a time'}</button>
-        </div>
+      <div class="second-night one-line" title="${w.picker && w.picker.id === state.me.id ? 'You picked the movie, so you can add' : `${esc(w.picker ? w.picker.username : 'The picker')} picked the movie and can add one; as an admin, you can too. Add`} one more group watch night in the round's second week. Totally optional.">
+        <span class="small"><b>Second night?</b></span>
+        ${sn.suggest ? `<button type="button" class="sm primary" data-act="secondNightSet" data-at="${esc(sn.suggest)}" aria-label="Add a second watch night, same time next week: ${esc(fmtNight(sn.suggest))}">${esc(fmtShort(sn.suggest))}</button>` : ''}
+        <button type="button" class="sm" data-act="secondNightEdit">${sn.suggest ? '<span aria-hidden="true">Other…</span><span class="sr-only">Choose another time</span>' : 'Choose a time'}</button>
       </div>`
       : '';
   const form = sn
@@ -473,16 +505,24 @@ function watchingHTML(w) {
       <div class="weekhead">${rentalTagHTML(w)}${onlineLine()}</div>
       ${stepsHTML('watching')}
       <div class="card hero">
+        ${
+          state.me.isAdmin
+            ? `<details class="card-menu"><summary class="btn sm">Admin <span aria-hidden="true">⋯</span></summary>
+          <div class="card-menu-list"><button type="button" data-act="finishWeek">Finish the round now &amp; start the next vote</button>
+          ${w.dueAt ? `<p class="muted small m-0">Otherwise the next round starts by itself on ${esc(fmtNight(w.dueAt))}.</p>` : ''}</div></details>`
+            : ''
+        }
         ${posterHTML(m)}
-        <div>
+        <div class="hero-main">
           <h2>${esc(m.title)} <span class="muted fs-1">${m.year || ''}</span></h2>
-          ${m.runtime ? `<div class="muted small mt-neg mb-2">${runtimeBadge(m.runtime)}</div>` : ''}
+          ${m.runtime ? `<div class="muted small mt-neg mb-2 hero-runtime">${runtimeBadge(m.runtime)}</div>` : ''}
           <div class="meta">
             <span class="tag">Now showing</span>
             <span class="badge accent">${esc(w.genre)}</span>
             ${st.n ? (st.avg != null ? `${starsHTML(st.avg)} <span class="muted small">${st.avg.toFixed(1)} · ${plural(st.n, 'review')}</span>` : `<span class="muted small">${plural(st.n, 'review')} so far · rate it to see the score</span>`) : ''}
           </div>
           <p>${esc(m.description)}</p>
+          ${w.endsEarly && w.dueAt ? `<p class="small"><b>Everyone has rated it</b>, so the round wraps up early, on ${esc(fmtNight(w.dueAt))}, and the next vote opens.</p>` : ''}
           ${watchNightHTML(w)}
           <div class="row">
             <a class="btn primary" href="#/watch" data-act="mode" data-mode="group">▶ Watch with group</a>
@@ -492,7 +532,7 @@ function watchingHTML(w) {
         </div>
       </div>
       ${reviewCardsHTML(m.id, w.myReview)}
-      ${state.me.isAdmin ? `<div class="row"><button data-act="finishWeek">Finish the round now &amp; start the next vote</button>${w.dueAt ? `<span class="muted small">Otherwise the next round starts by itself on ${esc(fmtNight(w.dueAt))}.</span>` : ''}</div>` : ''}`;
+      `;
 }
 /**
  * "Your rating" and "What everyone thought", on the round page and under the video on the watch page. Only one of the

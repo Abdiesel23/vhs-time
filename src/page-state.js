@@ -25,7 +25,8 @@ function createPageState({
     nameOf,
     NIGHT_LENGTH_MS,
     reviewStats,
-    roundEndMs,
+    earlyEndMs,
+    roundEndsAt,
     secondNightWindow,
     skippersOf,
     userBrief,
@@ -52,7 +53,7 @@ function createPageState({
     if (!m || !m.file || !diskFacts(m).fileThere) return null;
     // with the default cleanup it leaves when the current round ends; until a movie is picked that date isn't known yet
     const endsWithRound = AUTO_CLEANUP && KEEP_ROUNDS <= 2;
-    const until = endsWithRound && cur.status !== 'done' ? roundEndMs(cur) : null;
+    const until = endsWithRound && cur.status !== 'done' ? roundEndsAt(cur) : null;
     return {
       weekId: w.id,
       genre: w.genre,
@@ -105,7 +106,8 @@ function createPageState({
       genre: w.genre,
       picker: w.picker_id ? userBrief(w.picker_id) : null,
       startedAt: w.created_at,
-      dueAt: roundEndMs(w) ? new Date(roundEndMs(w)).toISOString() : null,
+      dueAt: roundEndsAt(w) ? new Date(roundEndsAt(w)).toISOString() : null, // earlier once everyone has rated
+      endsEarly: !!earlyEndMs(w),
     };
 
     if (w.status === 'voting') {

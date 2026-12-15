@@ -258,9 +258,9 @@ label {
 .rental-info small {
   margin-right: 1px;
   color: #8b7c67;
-  font-size: 0.6rem;
+  font-size: 0.75rem; /* 12px: the smallest text in the app */
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .rental-info .last {
@@ -470,7 +470,7 @@ label {
 }
 .floater small {
   display: block;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   color: #fff;
   text-shadow: 0 1px 3px #000;
 }
@@ -794,6 +794,12 @@ nav a.on {
   color: var(--accent-ink);
   box-shadow: 0 2px 10px rgba(245, 197, 24, 0.3);
 }
+/* phones only (see the 720px rules): the admin pages' one tab and its menu, and "Round" for "Current round" */
+.admin-tab,
+.admin-menu,
+.label-short {
+  display: none;
+}
 .me {
   display: flex;
   align-items: center;
@@ -886,7 +892,7 @@ textarea:focus {
 }
 .badge {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
   background: var(--surface-2);
@@ -905,9 +911,9 @@ textarea:focus {
   display: inline-block;
   background: var(--tag);
   color: #fff;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 0.2rem 0.6rem;
   border-radius: 6px;
@@ -998,7 +1004,7 @@ textarea:focus {
   height: 1.4rem;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.09);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 .steps span.on {
   color: var(--accent);
@@ -1234,12 +1240,70 @@ dialog::backdrop {
     padding: 6px;
     box-shadow: 0 12px 34px rgba(0, 0, 0, 0.6);
   }
-  nav a {
+  nav a,
+  nav .admin-tab {
     flex: 1;
     text-align: center;
     padding: 0.65rem 0.2rem;
     font-size: 0.82rem;
     white-space: nowrap;
+  }
+  /* admins: Streams, Members and Settings share one tab, so the bar fits on every phone */
+  nav .admin-link {
+    display: none;
+  }
+  nav .admin-tab {
+    display: block;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-radius: 999px;
+    transform: none;
+  }
+  nav .admin-tab:hover {
+    background: none; /* a tap leaves :hover stuck on phones; the rules below still win */
+  }
+  nav .admin-tab[aria-expanded='true'] {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text);
+  }
+  nav .admin-tab.on {
+    background: var(--accent);
+    color: var(--accent-ink);
+    box-shadow: 0 2px 10px rgba(245, 197, 24, 0.3);
+  }
+  .label-long {
+    display: none;
+  }
+  .label-short {
+    display: inline;
+  }
+  .admin-menu {
+    display: grid;
+    position: fixed;
+    z-index: 21;
+    right: 12px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    min-width: 11rem;
+    padding: 6px;
+    gap: 2px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: rgba(18, 25, 54, 0.97);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.6);
+  }
+  .admin-menu a {
+    color: var(--text);
+    font-weight: 600;
+    padding: 0.8rem 1rem;
+    border-radius: 10px;
+  }
+  .admin-menu a.on {
+    background: var(--accent);
+    color: var(--accent-ink);
   }
   #toasts {
     bottom: 5.5rem;
@@ -1321,7 +1385,7 @@ code {
   background: rgba(255, 255, 255, 0.08);
   padding: 0.05rem 0.35rem;
   border-radius: 4px;
-  font-size: 0.85em;
+  font-size: max(0.85em, 12px);
 }
 @media (max-width: 720px) {
   #inviteList thead {
@@ -1440,8 +1504,9 @@ label.check input {
   .grid2 {
     grid-template-columns: 1fr;
   }
-  nav a {
-    font-size: 0.74rem;
+  nav a,
+  nav .admin-tab {
+    font-size: 0.75rem;
     padding: 0.65rem 0.1rem;
   }
 }
@@ -1703,6 +1768,31 @@ video {
 .watch:-webkit-full-screen .fs-icon {
   display: none;
 }
+/* iPhone and iPad (see setupLayout): Safari draws its own buttons in the video's top corners, with sound at the top
+   right, so ours sit a little in from the right, clear of it. They show like Safari's own controls: while paused, and
+   for a few seconds after a tap on the video (.touch-show), then fade, and can't be tapped while hidden. */
+.apple-touch .fs-icon {
+  right: 4.5rem;
+}
+.apple-touch .q-wrap {
+  right: calc(4.5rem + 34px + 8px);
+}
+.apple-touch.video-fs-only .q-wrap {
+  right: 4.5rem;
+}
+.video-fs-only .fs-icon {
+  display: none;
+}
+/* (a tap leaves :hover stuck on a phone, so the hidden state has to outrank .player-wrap:hover) */
+.apple-touch .player-wrap:not(.touch-show) .q-wrap,
+.apple-touch .player-wrap:not(.touch-show) .fs-icon {
+  opacity: 0;
+  pointer-events: none;
+}
+.apple-touch .touch-show .q-wrap,
+.apple-touch .touch-show .fs-icon {
+  opacity: 0.85;
+}
 
 /* ── full screen: video fills the screen, chat floats on the right and can be hidden ── */
 .fs-bar {
@@ -1798,7 +1888,7 @@ video {
   position: absolute;
   right: 16px;
   bottom: -27px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   letter-spacing: 0.02em;
   color: var(--accent);
   display: inline-flex;
@@ -2023,6 +2113,17 @@ video {
   right: auto;
   left: 0;
 }
+/* iPad in the app's full screen: still clear of Safari's sound button (the full-screen button is hidden here) */
+.watch.apple-touch:fullscreen .q-wrap,
+.watch.apple-touch:-webkit-full-screen .q-wrap {
+  left: auto;
+  right: 4.5rem;
+}
+.watch.apple-touch:fullscreen .q-menu,
+.watch.apple-touch:-webkit-full-screen .q-menu {
+  left: auto;
+  right: 0;
+}
 
 .problems {
   padding: 0.5rem 0.75rem;
@@ -2045,7 +2146,7 @@ video {
 }
 .cast-btn small {
   opacity: 0.7;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 .cast-btn:disabled {
   opacity: 0.4;
@@ -2113,7 +2214,7 @@ svg.chart .grid {
 }
 svg.chart .axis {
   fill: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 svg.chart .line {
   fill: none;
@@ -2185,11 +2286,11 @@ table.streams svg {
   filter: brightness(1.15);
 }
 .days .wd {
-  font-size: 10px;
+  font-size: 12px;
   opacity: 0.7;
 }
 .days .val {
-  font-size: 10px;
+  font-size: 12px;
   fill: var(--text);
 }
 .days .strong {
@@ -2279,7 +2380,7 @@ table.streams .meta-sm {
 /* first-visit cards */
 .step-of {
   margin: 0 0 0.35rem;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2476,7 +2577,7 @@ video::cue {
 .lib-badge {
   display: inline-block;
   align-self: flex-start;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   line-height: 1.2;
   padding: 0.12rem 0.45rem;
   border-radius: 999px;
@@ -2616,4 +2717,656 @@ video::cue {
 .insecure-banner code {
   background: rgba(0, 0, 0, 0.12);
   color: inherit;
+}
+
+/* ── "How this works" folds: the long explanation, one tap away ── */
+details.how {
+  margin: 0 0 1rem;
+}
+details.how > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  list-style: none;
+  color: var(--accent);
+  font-size: 0.88rem;
+  padding: 0.2rem 0;
+}
+details.how > summary::-webkit-details-marker {
+  display: none;
+}
+details.how > summary::before {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+details.how[open] > summary::before {
+  transform: rotate(45deg);
+}
+details.how > p {
+  margin: 0.4rem 0 0;
+  max-width: 62ch;
+}
+.vote-status {
+  margin: 0 0 1rem;
+}
+.vote-status .badge {
+  margin-left: 0.15rem;
+}
+
+/* the picker's extra choices (skip, re-run the vote): quiet text buttons on one line */
+.text-actions {
+  gap: 0.25rem 1rem;
+  flex-wrap: wrap;
+}
+.text-actions button {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0.35rem 0;
+  color: var(--accent);
+  font-size: 0.88rem;
+  min-height: 0;
+}
+.text-actions button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+}
+
+/* second watch night offered in one line */
+.second-night.one-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* the round card's admin menu (finish the round now) */
+.card.hero {
+  position: relative;
+}
+.card-menu {
+  position: absolute;
+  top: 0.9rem;
+  right: 0.9rem;
+  z-index: 2;
+}
+.card-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.card-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.card-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.4rem);
+  width: min(18rem, calc(100vw - 3rem));
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+}
+.hero-main > h2 {
+  padding-right: 6rem; /* room for the Admin menu */
+}
+
+/* watch page: the rating as one line under the video, opening the full form */
+.rate-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.8rem 1rem;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  list-style: none;
+}
+.rate-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.rate-fold > summary::after {
+  content: '›';
+  color: var(--muted);
+  font-size: 1.3rem;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+.rate-fold[open] > summary::after {
+  transform: rotate(90deg);
+}
+.rate-fold > summary .rate-what {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.rate-fold > summary > .muted {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.rate-empty {
+  color: rgba(255, 255, 255, 0.22);
+  letter-spacing: 0.08em;
+}
+.rate-fold[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+/* header: the account menu (phones only; on a computer the links show as before) */
+.me-btn {
+  display: none;
+}
+.me-links {
+  display: contents;
+}
+
+/* Settings: section shortcuts and folding cards (phones only) */
+.secs {
+  display: none;
+}
+.fold-line {
+  display: none;
+}
+.fold-btn {
+  all: unset;
+  cursor: default;
+}
+
+@media (max-width: 720px) {
+  /* voting: three compact tiles a row */
+  .genres {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+  .genre {
+    padding: 0.55rem;
+    min-height: 0;
+    border-radius: 12px;
+  }
+  .genre .g-ico {
+    width: 1.8rem;
+    height: 1.8rem;
+    border-radius: 8px;
+    margin-bottom: 0.3rem;
+  }
+  .genre .g-ico svg {
+    width: 1.05rem;
+    height: 1.05rem;
+  }
+  .genre .g-name {
+    font-size: 0.86rem;
+    hyphens: auto;
+    -webkit-hyphens: auto;
+  }
+  .genre .g-votes {
+    font-size: 0.75rem;
+  }
+
+  /* search results: a row each, the poster beside the text */
+  #results .movies {
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+  }
+  #results .mcard {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  #results .mcard:hover {
+    transform: none;
+  }
+  #results .mcard > .poster {
+    width: 64px;
+    height: 96px;
+    flex: none;
+    margin: 0.6rem 0 0.6rem 0.6rem;
+    border-radius: 8px;
+  }
+  #results .mcard .info {
+    padding: 0.6rem 0.75rem;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  #results .mcard .d {
+    -webkit-line-clamp: 2;
+  }
+
+  /* the round card: a small poster beside the title, the rest full width under it */
+  .card.hero {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 0 0.9rem;
+  }
+  .hero > .poster {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    align-self: start;
+    width: 96px;
+    border-radius: 10px;
+  }
+  .hero > .hero-main {
+    display: contents;
+  }
+  .hero > .hero-main > * {
+    grid-column: 1 / -1;
+  }
+  .hero > .hero-main > h2,
+  .hero > .hero-main > .hero-runtime,
+  .hero > .hero-main > .meta {
+    grid-column: 2;
+  }
+  .hero > .hero-main > h2 {
+    grid-row: 1;
+    align-self: start;
+    font-size: 1.35rem;
+    margin: 0;
+    padding-right: 0;
+  }
+  .hero:has(.card-menu) > .hero-main > h2 {
+    padding-right: 4.6rem; /* beside the Admin menu */
+  }
+  .hero > .hero-main > .hero-runtime {
+    grid-row: 2;
+  }
+  .hero > .hero-main > .meta {
+    grid-row: 3;
+  }
+  /* what follows starts under the poster */
+  .hero > .hero-main > .meta ~ * {
+    grid-row: auto;
+  }
+  .card-menu {
+    top: 0.75rem;
+    right: 0.75rem;
+  }
+  .card-menu > summary.btn.sm {
+    padding: 0.3rem 0.6rem;
+    font-size: 0.8rem;
+  }
+  .hero > .hero-main > h2 ~ * {
+    margin-top: 0.75rem;
+  }
+  .hero > .hero-main > .hero-runtime,
+  .hero > .hero-main > .meta {
+    margin-top: 0.4rem;
+  }
+  .hero > .hero-main > .row:last-child {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+  }
+  .hero > .hero-main > .row:last-child > .btn {
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+  .hero > .hero-main > .row:last-child > span {
+    grid-column: 1 / -1;
+  }
+
+  /* watch page: an empty chat starts small */
+  .watch:not(:fullscreen) .chat:has(#msgs:empty) {
+    height: auto;
+  }
+  .chat:has(#msgs:empty) #msgs {
+    flex: none;
+    min-height: 0.5rem;
+  }
+
+  /* Members: bigger order arrows to tap */
+  .actions-cell button[data-act='move'] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .actions-cell:has(button[data-act='move']) {
+    display: grid;
+    grid-template-columns: 44px 44px;
+    justify-content: end;
+  }
+  .actions-cell:has(button[data-act='move']) > button:not([data-act='move']) {
+    grid-column: 1 / -1;
+  }
+
+  /* header: the name opens My settings / Install app / Sign out */
+  .me #meName {
+    display: none;
+  }
+  .me-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .me {
+    position: relative;
+  }
+  .me-links {
+    display: none;
+  }
+  .me-links.open {
+    display: grid;
+    position: absolute;
+    z-index: 30;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    min-width: 11rem;
+    padding: 0.4rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  }
+  .me-links.open button {
+    text-align: left;
+    padding: 0.65rem 0.75rem;
+    color: var(--text);
+  }
+  .me-links.open button.hidden {
+    display: none;
+  }
+
+  /* Settings: shortcuts, two status tiles a row, cards folded to their title and status */
+  .secs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0 0 1rem;
+  }
+  .secs a {
+    font-size: 0.82rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  .status-grid .tile {
+    padding: 0.65rem 0.7rem;
+  }
+  .fold-card {
+    scroll-margin-top: 4.5rem;
+  }
+  .fold-btn {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+  }
+  .fold-btn::after {
+    content: '';
+    flex: none;
+    width: 0.45rem;
+    height: 0.45rem;
+    border: solid var(--muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+  }
+  .fold-card:not(.folded) .fold-btn::after {
+    transform: rotate(-135deg);
+  }
+  .fold-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  .fold-card > .row.between:has(.fold-btn) {
+    flex-wrap: nowrap;
+  }
+  .fold-card > .row.between:has(.fold-btn) > h3 {
+    flex: 1;
+  }
+  .fold-card.folded {
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
+  }
+  .fold-card.folded > :not(h3):not(.fold-line):not(.row.between:has(.fold-btn)) {
+    display: none !important;
+  }
+  .fold-card.folded > .row.between:has(.fold-btn) > :not(h3) {
+    display: none;
+  }
+  .fold-card.folded .fold-line {
+    display: block;
+    margin: 0.25rem 0 0;
+  }
+  .fold-card.folded h3 {
+    margin: 0;
+  }
+
+  /* My settings: a full-screen page */
+  dialog.sheet {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    inset: 0;
+    border: 0;
+    border-radius: 0;
+    padding: calc(1rem + env(safe-area-inset-top, 0px)) 1.1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+  dialog.sheet::backdrop {
+    background: var(--bg);
+  }
+}
+@media (max-width: 720px) {
+  .second-night.one-line {
+    gap: 0.4rem;
+    padding: 0.55rem 0.7rem;
+  }
+  .second-night.one-line button.sm {
+    padding: 0.3rem 0.55rem;
+    font-size: 0.8rem;
+  }
+}
+
+/* the Library's file column: "No file" on one line */
+td .badge,
+td .actions-cell button {
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .members-head {
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .members-head > .row button {
+    padding: 0.4rem 0.7rem;
+    font-size: 0.85rem;
+  }
+}
+@media (max-width: 720px) {
+  .second-night.one-line {
+    flex-wrap: nowrap;
+  }
+  .second-night.one-line > span {
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  .second-night.one-line > button.sm {
+    white-space: nowrap;
+    min-width: 0;
+    padding: 0.3rem 0.5rem;
+  }
+}
+@media (max-width: 370px) {
+  .second-night.one-line {
+    flex-wrap: wrap; /* the smallest phones: the buttons go under */
+  }
+}
+
+/* Streams: one quiet line while nobody is watching */
+.streams-tiles .idle-now {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.idle-now .dot {
+  flex: none;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+/* Settings on a computer: the same section shortcuts and folded cards as on phones; folded cards two to a row */
+@media (min-width: 721px) {
+  .secs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0 0 1rem;
+  }
+  .secs a {
+    font-size: 0.82rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .secs a:hover {
+    border-color: var(--accent);
+  }
+  .fold-card {
+    scroll-margin-top: 5rem;
+  }
+  .fold-btn {
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+  }
+  .fold-btn::after {
+    content: '';
+    flex: none;
+    width: 0.45rem;
+    height: 0.45rem;
+    border: solid var(--muted);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    transition: transform 0.15s;
+  }
+  .fold-card:not(.folded) .fold-btn::after {
+    transform: rotate(-135deg);
+  }
+  .fold-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  .fold-card > .row.between:has(.fold-btn) {
+    flex-wrap: nowrap;
+  }
+  .fold-card > .row.between:has(.fold-btn) > h3 {
+    flex: 1;
+  }
+  .fold-card.folded {
+    padding-top: 0.9rem;
+    padding-bottom: 0.9rem;
+  }
+  .fold-card.folded > :not(h3):not(.fold-line):not(.row.between:has(.fold-btn)) {
+    display: none !important;
+  }
+  .fold-card.folded > .row.between:has(.fold-btn) > :not(h3) {
+    display: none;
+  }
+  .fold-card.folded .fold-line {
+    display: block;
+    margin: 0.25rem 0 0;
+  }
+  .fold-card.folded h3 {
+    margin: 0;
+  }
+  #adminSettingsForm {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 1rem;
+    align-items: start;
+  }
+  #adminSettingsForm > :not(.fold-card.folded) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  /* Watch night: Add to calendar big enough to tap */
+  .watchnight a.btn.sm[data-act='addToCalendar'] {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Library: rows like the Reviews page, no column headers */
+  .lib-table thead {
+    display: none;
+  }
+  .lib-table,
+  .lib-table tbody {
+    display: block;
+  }
+  .lib-table tr {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 0.2rem 0.75rem;
+    align-items: center;
+    padding: 0.7rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .lib-table td {
+    display: block;
+    padding: 0 !important;
+    border: 0 !important;
+    min-width: 0;
+  }
+  .lib-table td:first-child {
+    grid-row: 1 / span 2;
+  }
+  .lib-table td:nth-child(2) {
+    grid-column: 2;
+  }
+  .lib-table td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+    overflow-wrap: anywhere;
+  }
+  .lib-table td:last-child:not(:only-child) {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .lib-table td:last-child .actions-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    align-items: stretch;
+  }
+  .lib-table td:only-child {
+    grid-column: 1 / -1;
+  }
 }

@@ -66,10 +66,11 @@ function drawLibrary() {
   const { movies } = state.lib;
   view.innerHTML = `
       <div class="weekhead"><h2>Library</h2><span class="muted">${plural(movies.length, 'movie')} picked so far</span></div>
-      <p class="muted">Every movie the club picks lands here. Attach a video file to a new pick, or swap the file on the current one.${state.cfg.keepRounds ? ` To free up space, the files of older movies (the original and the converted copy) are deleted automatically: ${state.cfg.keepRounds === 2 ? "only this round's movie and last round's are kept, and members can watch both. Last round's movie is removed when this round ends" : `the last ${state.cfg.keepRounds} rounds are kept`}. Reviews and history stay.` : ''}</p>
+      <p class="muted mb-2">Every pick lands here. Add a video file to a new pick, or swap the one on the current pick.</p>
+      ${state.cfg.keepRounds ? `<details class="how mb-3"><summary>How this works</summary><p class="muted small">${` To free up space, the files of older movies (the original and the converted copy) are deleted automatically: ${state.cfg.keepRounds === 2 ? "only this round's movie and last round's are kept, and members can watch both. Last round's movie is removed when this round ends" : `the last ${state.cfg.keepRounds} rounds are kept`}. Reviews and history stay.`.trim()}</p></details>` : ''}
       ${state.S.previous && availabilityText(state.S.previous) ? `<p class="small">Last round's movie, <b>${esc(state.S.previous.movie.title)}</b>: ${esc(availabilityText(state.S.previous).toLowerCase())}.</p>` : ''}
       <div class="card tablewrap">
-        <table>
+        <table class="lib-table">
           <thead><tr><th></th><th>Movie</th><th>File</th><th></th></tr></thead>
           <tbody>${
             movies
@@ -78,7 +79,7 @@ function drawLibrary() {
             <tr>
               <td>${thumbHTML(m)}</td>
               <td><b>${esc(m.title)}</b> <span class="muted">${m.year || ''}</span></td>
-              <td>${m.file ? `<span class="small">${esc(m.file)}</span>` : removedFile(m) ? '<span class="badge" title="Cleanup let this older movie\'s file go. It\'s deleted from a club-only media folder, and only unlinked from one that looks like your main library (see the status card).">older movie, file no longer used</span>' : '<span class="badge accent">needs a file</span>'}
+              <td>${m.file ? `<span class="small">${esc(m.file)}</span>` : removedFile(m) ? '<span class="badge" title="Cleanup let this older movie\'s file go. It\'s deleted from a club-only media folder, and only unlinked from one that looks like your main library (see the status card).">older movie, file no longer used</span>' : '<span class="badge accent">No file</span>'}
                 ${m.file && !m.fileExists ? '<span class="badge text-danger">file missing</span>' : m.file ? prepBadge(m.prep, '') : ''}
                 ${m.prep && m.prep.status === 'failed' ? `<div class="small error">${esc(m.prep.error)}</div>` : ''}
                 ${m.subs ? `<div class="small muted">${m.subs.has ? `Subtitles: ${m.subs.source === 'embedded' ? 'from inside the video' : esc(m.subs.note || m.subs.name || 'file next to the video')}` : `No subtitles${m.subs.auto ? ` (${esc(m.subs.auto.toLowerCase())})` : ''}`}</div>` : ''}</td>
@@ -87,7 +88,7 @@ function drawLibrary() {
                 ${state.S.previous && state.S.previous.movie.id === m.id ? `<a class="btn sm" href="#/watch/${state.S.previous.weekId}" title="${esc(availabilityText(state.S.previous))}">Watch</a>` : ''}
                 ${state.S.week && state.S.week.status === 'watching' && state.S.week.movie && state.S.week.movie.id === m.id ? '<a class="btn sm" href="#/watch">Watch</a>' : ''}
                 ${m.file && !removedFile(m) ? `<button class="sm" data-act="libSubs" data-id="${m.id}">Subtitles</button>` : ''}
-                ${removedFile(m) ? '' : `<button class="sm" data-act="libFile" data-id="${m.id}" data-title="${esc(m.title)}" data-file="${esc(m.file || '')}">${m.file ? 'Change file' : 'Attach file'}</button>`}
+                ${removedFile(m) ? '' : `<button class="sm" data-act="libFile" data-id="${m.id}" data-title="${esc(m.title)}" data-file="${esc(m.file || '')}">${m.file ? 'Change file' : 'Add file'}</button>`}
               </div></td>
             </tr>`,
               )

@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS positions (
     ['vote_reminded_at', 'TEXT'],
     ['watch_night2', 'TEXT'],
     ['ready_at', 'TEXT'], // when the movie became ready to watch
+    ['all_rated_at', 'TEXT'], // when everyone in the pick rotation had rated the movie (the round may end early)
   ] /* the genre vote's own clock (re-runs restart it) */) {
     if (!weekCols.includes(col)) db.exec(`ALTER TABLE weeks ADD COLUMN ${col} ${ddl}`);
   }

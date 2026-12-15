@@ -1,10 +1,11 @@
 // The watch page.
 import { state } from './state.js';
 import { TV_ICON, castPrepare } from './cast.js';
-import { $, esc, subsTrack, view } from './helpers.js';
+import { $, esc, plural, starsHTML, subsTrack, view } from './helpers.js';
 import { fillReviews, myShownReview, nextNight, reviewCardsHTML, runtimeBadge, showSavedReview } from './home.js';
 import { setupParty, teardownParty } from './party.js';
 import { GEAR_ICON, attachVideo } from './quality.js';
+import { keepSubsChoice } from './subs-choice.js';
 import { FS_ICON, resizeHintSeen, setupLayout } from './watch-layout.js';
 
 // how long last round's movie stays up (it is removed when the current round ends, to free up space)
@@ -17,9 +18,19 @@ export function availabilityText(prev) {
 // The rating form and everyone's reviews, under the player. It's drawn with the page, and afterwards only its parts
 // that change are updated (never the form itself, so typing isn't interrupted, and never anything near the video).
 let reviewsShown = ''; // which movie, and when its latest review was saved, the list was last loaded for
+// Under the video the rating folds into one line ("Rate Alien ★★★★★ · 2 reviews"), so the page stays about watching;
+// a tap opens the full form and everyone's reviews. The round page and the Reviews tab show them in full.
+function rateLineHTML(m, w) {
+  const mine = w.myReview;
+  const n = (w.stats && w.stats.n) || 0;
+  return `<span class="rate-what"><b>${mine ? 'Your rating' : `Rate ${esc(m.title)}`}</b> ${mine ? starsHTML(mine.rating) : '<span class="rate-empty" aria-hidden="true">★★★★★</span>'}</span>
+    <span class="muted small">${n ? plural(n, 'review') : 'No reviews yet'}</span>`;
+}
 function updateReviews(m, w) {
   const box = $('#watchReview');
   if (!box) return;
+  const line = box.querySelector(':scope > summary');
+  if (line) line.innerHTML = rateLineHTML(m, w);
   // A review saved somewhere else (the Reviews tab, another device) shows here too, read only. Not while you're editing
   // or typing in the form, so nothing you've written is lost.
   const shown = myShownReview();
@@ -95,7 +106,7 @@ export function renderWatch() {
               <button type="button" data-act="mode" data-mode="solo" aria-pressed="${state.watchMode === 'solo'}">Watch solo</button>
             </div>
             <button type="button" class="cast-btn" data-act="cast" title="Cast to TV (watches solo)" aria-label="Cast to TV. Casting watches solo.">${TV_ICON}<span>Cast <small>(solo)</small></span></button>
-            <span class="muted small" id="partyNote">Connecting...</span>
+            <span class="muted small" id="partyNote"></span>
             <div class="reacts">${(state.cfg.reactions || []).map((e) => `<button type="button" data-act="react" data-e="${esc(e)}" aria-label="React ${esc(e)}">${esc(e)}</button>`).join('')}</div>
           </div>
         </section>
@@ -109,11 +120,21 @@ export function renderWatch() {
           <button type="button" class="sm" id="fsExit">Exit full screen</button>
         </div>
       </div>
-      <div class="watch-review" id="watchReview">${reviewCardsHTML(m.id, w.myReview)}</div>`;
+      <details class="watch-review rate-fold" id="watchReview" ${state.rateOpen ? 'open' : ''}>
+        <summary>${rateLineHTML(m, w)}</summary>
+        ${reviewCardsHTML(m.id, w.myReview)}
+      </details>`;
+  $('#watchReview').addEventListener('toggle', (e) => (state.rateOpen = e.target.open));
   reviewsShown = '';
   updateReviews(m, w);
+  setTimeout(() => {
+    const n = $('#partyNote');
+    // only if joining the room takes a moment
+    if (n && !n.textContent && state.party && !state.party.inRoom) n.textContent = 'Connecting...';
+  }, 2000);
   setupParty(m, weekId);
   setupLayout();
+  keepSubsChoice(state.party.vid); // before the source is attached, so its first load is seen
   attachVideo(state.party, m);
   castPrepare(state.party, m);
 }

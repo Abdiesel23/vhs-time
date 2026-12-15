@@ -15,6 +15,7 @@ export const state = {
   reviewEditing: null, // the movie whose saved review is open for editing (see home.js, "Your rating")
   lib: null,
   watchMode: 'group',
+  rateOpen: false, // the watch page's rating line, opened
   ps: { key: '', q: '', results: [], page: 0, totalPages: 0, loading: false, error: '', note: '', token: 0 },
   searchTimer: null,
   attachChoice: '',

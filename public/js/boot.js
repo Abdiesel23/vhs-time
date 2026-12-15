@@ -91,6 +91,7 @@ async function start() {
   history.replaceState(null, '', location.pathname + location.hash);
   $('#top').classList.remove('hidden');
   $('#meName').textContent = state.me.username;
+  $('#meBtnName').textContent = state.me.username; // phones: the name opens the account menu
   $$('.admin-only').forEach((el) => el.classList.toggle('hidden', !state.me.isAdmin));
   connectSocket();
   await checkPush();

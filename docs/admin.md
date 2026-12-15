@@ -28,18 +28,20 @@ Members, the admin tools, updating, storage and backups, and the security notes.
 
 ## Admin tools
 
+Admins get three more pages: **Streams**, **Members** and **Settings**. On a computer they're tabs at the top; on a phone they share one **Admin** tab in the bottom bar, which opens a small menu.
+
 - **Members:**
   - shows the pick order, with ↑/↓ to reorder it
-  - in or out of the rotation
+  - in or out of the rotation (the **Picks** switch)
   - who's on a break
   - **Remove** (with a confirmation)
   - **🔔 Notify members** and **✉ Email members**
 
   The first person in the rotation who isn't on a break picks next. The order itself never changes when someone joins or leaves the rotation, so to let someone else go first, move them up.
 
-- **Library:** every movie the club has picked. Members can watch what's still on disk. Admins can also attach or swap files and **Prepare again**.
+- **Library:** every movie the club has picked. Members can watch what's still on disk. Admins can also add or swap files (**Add file**, **Change file**) and **Prepare again**.
 - **Streams:** how much the club streams, refreshed every few seconds:
-  - live bandwidth, streams (including TVs) and who has the Watch page open
+  - live bandwidth, streams (including TVs) and who has the Watch page open (while nobody is watching, one line says so)
   - **data sent per day for the last 30 days**, with the total and the busiest minute (tap or hover a day for its details)
   - **this round:** who has streamed the current movie, on which device, for how long and how much, who's watching right now, and who hasn't streamed it yet
   - the last 30 minutes as a live chart
@@ -49,10 +51,10 @@ Members, the admin tools, updating, storage and backups, and the security notes.
 <p align="center"><img src="../screenshots/streams.jpg" alt="Streams (admin): live bandwidth, data per day for 30 days, and who has streamed this round's movie"></p>
 <p align="center"><sub>Streams (admin): live bandwidth, data per day for 30 days, and who has streamed this round's movie</sub></p>
 
-- **Settings:**
+- **Settings:** shortcuts at the top jump to each section, and each card folds to its title and status (a click or tap opens it; cards with a problem stay open):
   - a status card: disk space, conversions and the GPU, email, the last cleanup, movie search (TMDB, OMDb or Radarr), visitor addresses, and Radarr's health
   - movie info (the TMDB or OMDb key, or Radarr)
-  - time limits
+  - time limits, and whether a round ends early once everyone has rated the movie
   - which events send emails and notifications
   - video quality
   - email
@@ -62,7 +64,7 @@ Members, the admin tools, updating, storage and backups, and the security notes.
   - cast links
   - backups
 
-- **Round controls** on the current round page: close voting early, run the vote again, change whose turn it is, and finish the round early.
+- **Round controls** on the current round page: close voting early, run the vote again, change whose turn it is, and finish the round early (in the **Admin** menu at the top of the movie's card).
 
 <p align="center"><img src="../screenshots/settings.jpg" alt="Settings (admin): the status card at the top"></p>
 <p align="center"><sub>Settings (admin): the status card at the top</sub></p>

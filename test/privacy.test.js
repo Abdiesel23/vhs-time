@@ -114,6 +114,7 @@ test('the page code never keeps what is typed', () => {
         'vhs-push-offered',
         'vhs-watch-mode',
         'vhs-resize-hint',
+        'vhs-subs', // subtitles on or off: 'on' / 'off'
         'posKey',
         'k',
       ].includes(k),
