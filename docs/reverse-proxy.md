@@ -87,7 +87,7 @@ NPM then only believes `CF-Connecting-IP` when the request really came from Clou
 
 To also stop people from skipping Cloudflare, only allow Cloudflare's addresses to reach port 443 (in your router or firewall, or with `allow`/`deny` lines in NPM).
 
-**Video over Cloudflare.** Cloudflare doesn't let you turn off its own buffering, and its terms for the free plan restrict serving large amounts of video through its network. Plenty of people stream to a small group this way, but know that it's Cloudflare's call. For heavy use, a direct connection (or a VPN like Tailscale for members) avoids the question.
+**Video over Cloudflare.** Cloudflare's terms don't allow serving video through its proxy on plans below Enterprise, and it doesn't let you turn off its own buffering. Plenty of people stream to a small group this way, but it's Cloudflare's call. To keep the pages on Cloudflare and send only the video around it, set up a [direct video address](#direct-video-address-video-around-cloudflare), or [video storage on Cloudflare R2](video-storage.md), or both.
 
 #### Cloudflare Access instead of forward auth (optional)
 
@@ -151,6 +151,54 @@ location @goauthentik_proxy_signin {
 ```
 
 Add `real_ip_header CF-Connecting-IP;` at the top too if Cloudflare's orange cloud is on. In Authentik, create a **Proxy Provider** in *Forward auth (single application)* mode for the domain, add it to an application and to the embedded outpost. See [authentication.md](authentication.md) for how this front door and the app's own sign-in work together.
+
+---
+
+## Direct video address (video around Cloudflare)
+
+Keep the club's address on Cloudflare (pages, sign-in, chat), and send **only the video** from a second address that points straight at your server. The app gives each member's browser a private link for the movie (good for 12 hours, and only while they're signed in), and sends TVs there too. That address answers nothing but video and TV links: every other page there is "not found".
+
+**What it costs you:** the second address shows your home's internet address publicly (DNS records are public, and sites keep their history). Someone could then aim traffic straight at your connection, which Cloudflare would otherwise absorb. Only that address is exposed, and it serves nothing without a valid link. A blocker like CrowdSec in front of NPM (NPMplus has it built in) adds a layer against scanners and brute-force attempts.
+
+### 1. DNS (Cloudflare)
+
+Add an `A` record, for example `video`, pointing to your home's internet address, with the proxy status **DNS only** (grey cloud). If your internet address changes from time to time, run a dynamic DNS updater for that record (for example the `cloudflare-ddns` apps on Unraid), set to keep it **not proxied**.
+
+### 2. Nginx Proxy Manager
+
+Add a **Proxy Host** for `video.example.com`, forwarding to the app (the same address and port as the club's host):
+
+1. **Details:** scheme `http`, the app's address and port. **Websockets Support** isn't needed. Don't add Authentik here: the link is the permission.
+2. **SSL:** a Let's Encrypt certificate. With the grey cloud, the HTTP challenge works if port 80 reaches NPM; otherwise use the **DNS challenge** with a Cloudflare API token. Turn on **Force SSL**.
+3. **Advanced:** only video and TV links get through:
+
+   ```nginx
+   location / { return 404; }
+   location ~ ^/(v|cast)/ {
+       proxy_pass $forward_scheme://$server:$port;
+       proxy_set_header Host $host;
+       proxy_set_header X-Real-IP $remote_addr;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_set_header X-Forwarded-Proto $scheme;
+       proxy_http_version 1.1;
+       proxy_buffering off;
+       proxy_request_buffering off;
+   }
+   ```
+
+Your router already forwards port 443 to NPM for the club's address, so nothing changes there. (If you limited port 443 to Cloudflare's addresses, members' players now need to reach it directly: keep that limit on the club's host in NPM instead of on the router.)
+
+### 3. The app
+
+**Settings > Direct video address:** type `https://video.example.com` and save (or set `VIDEO_URL=https://video.example.com` in `.env`). The page reloads, and the card checks the address from your browser:
+
+- **Working:** video now comes straight from your server.
+- **Through Cloudflare:** it works, but the DNS record is still proxied. Switch it to DNS only.
+- **Not working:** the address doesn't reach the app, or a sign-in page is in the way. Check the DNS record, the proxy host and its certificate.
+
+While the address can't be reached, members' players quietly fall back to the club's own address, so movie night still works.
+
+**Check from outside:** open `https://video.example.com/` on a phone using mobile data. It should say `Not found`: nothing of the club is there without a link.
 
 ---
 

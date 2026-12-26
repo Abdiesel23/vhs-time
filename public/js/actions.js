@@ -3,6 +3,8 @@ import { state } from './state.js';
 import {
   MI_NAMES,
   backupCardHTML,
+  checkStorage,
+  checkVideoAddress,
   foldSettings,
   keepDraft,
   loadStatus,
@@ -24,6 +26,7 @@ import { setMode } from './party.js';
 import { refresh } from './realtime.js';
 import { manageSubs } from './subtitles.js';
 import { findReviewItem, reviewFormHTML } from './reviews.js';
+import { memberCard } from './club.js';
 
 let moving = false; // a member move is on its way to the server (see move)
 
@@ -38,6 +41,9 @@ export const actions = {
   async startWeek() {
     await post('/api/week/start');
     await refresh();
+  },
+  memberCard(el) {
+    memberCard(Number(el.dataset.id));
   },
   async vote(el) {
     await post('/api/week/vote', { genre: el.dataset.genre });
@@ -121,8 +127,10 @@ export const actions = {
     );
   },
   async fetchMovie(el) {
-    await post(`/api/movies/${el.dataset.id}/fetch`);
-    toast('Radarr is on it', 'ok');
+    const r = await post(`/api/movies/${el.dataset.id}/fetch`);
+    const f = r && r.fetch;
+    if (f && f.status === 'failed') toast(`Radarr couldn't get it: ${f.error}`, 'error', 8000);
+    else toast('Radarr is on it', 'ok');
     await refresh();
   },
   async stopFetch(el) {
@@ -180,6 +188,16 @@ export const actions = {
   },
   libSubs(el) {
     manageSubs(Number(el.dataset.id));
+  },
+  checkVideoAddress() {
+    checkVideoAddress();
+  },
+  checkStorage() {
+    checkStorage();
+  },
+  async retryStorage() {
+    await post('/api/admin/storage/sync', {});
+    toast('Uploading again. This card shows how far it gets when you come back.', 'ok', 4000);
   },
   async testSubs() {
     const info = $('#subsInfo');

@@ -4,7 +4,7 @@ const db = require('../db');
 const path = require('path');
 const { CONVERT_DIR } = require('../config');
 const { HttpError, ah, now, rateLimit } = require('../web');
-const { SAMPLE_MS, deviceOf, meter, meterResponse, rateOf } = require('../stream-meter');
+const { SAMPLE_MS, deviceOf, meter, meterEstimate, meterResponse, rateOf } = require('../stream-meter');
 
 module.exports = function registerWatchingRoutes(ctx) {
   const {
@@ -21,6 +21,7 @@ module.exports = function registerWatchingRoutes(ctx) {
     mediaPath,
     posters,
     roundEndsAt,
+    storage,
     streamHistory,
     subsVtt,
     videoLimits,
@@ -48,8 +49,37 @@ module.exports = function registerWatchingRoutes(ctx) {
       `INSERT INTO positions(user_id, movie_id, seconds, updated_at) VALUES (?,?,?,?)
     ON CONFLICT(user_id, movie_id) DO UPDATE SET seconds = excluded.seconds, updated_at = excluded.updated_at`,
     ).run(req.user.id, m.id, Math.floor(sec), now());
+    if ((req.body || {}).via === 'storage') countStorage(req, m, sec);
     res.json({ ok: true });
   };
+
+  // Viewers playing from video storage (R2) download nothing from here, so their position reports are counted instead,
+  // for the Streams page: the seconds played since the last report, at the quality's average rate. An estimate.
+  const lastReport = new Map(); // member:movie:device -> { at, sec }, in memory only
+  function countStorage(req, m, sec) {
+    const b = req.body;
+    const device = deviceOf(req.get('user-agent'));
+    const key = `${req.user.id}:${m.id}:${device}`;
+    const prev = lastReport.get(key);
+    lastReport.set(key, { at: Date.now(), sec });
+    if (lastReport.size > 500) lastReport.delete(lastReport.keys().next().value);
+    const level = typeof b.level === 'string' && /^\d{3,4}p$/.test(b.level) ? b.level : null;
+    const played = prev && sec > prev.sec ? Math.min((Date.now() - prev.at) / 1000, sec - prev.sec + 2, 30) : 0;
+    meterEstimate(
+      req,
+      {
+        userId: req.user.id,
+        username: req.user.username,
+        movieId: m.id,
+        title: m.title,
+        kind: 'browser',
+        device,
+        quality: `${level || 'single file'} · from storage, estimated`,
+        bytesPerSec: storage.bytesPerSec(m, level, Number(b.duration)),
+      },
+      played,
+    );
+  }
 
   app.put('/api/movies/:id/position', auth, rateLimit(240, 10 * 60_000), savePosition);
 
@@ -77,6 +107,7 @@ module.exports = function registerWatchingRoutes(ctx) {
         since: new Date(s.since).toISOString(),
         lastSeen: new Date(s.last).toISOString(),
         active: t - s.last < 90e3,
+        estimated: !!s.estimated,
         series: s.series,
       }))
       .sort((a, b) => b.active - a.active || b.bps - a.bps);
@@ -96,7 +127,7 @@ module.exports = function registerWatchingRoutes(ctx) {
     }
     res.json({
       now: new Date(t).toISOString(),
-      totalBps: Math.round(streams.reduce((n, s) => n + (s.active ? s.bps : 0), 0)),
+      totalBps: Math.round(streams.reduce((n, s) => n + (s.active && !s.estimated ? s.bps : 0), 0)),
       peak: meter.peak,
       sentTotal: meter.sentTotal,
       since: new Date(meter.startedAt).toISOString(),

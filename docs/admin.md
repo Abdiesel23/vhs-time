@@ -19,7 +19,7 @@ Members, the admin tools, updating, storage and backups, and the security notes.
 - **Admins** are whoever is in `OIDC_ADMIN_GROUP` *at their last sign-in*. A change in that group takes effect the next time the person signs in.
 - **Usernames** come from the provider's `preferred_username`, so changing it there changes it here.
 - **Sessions.** The app keeps its own sign-in for `SESSION_HOURS` (default 12), then quietly re-checks with the provider. Someone whose access you remove there is out within that window.
-- **Removing someone completely:** use **Remove** on the Members page. This deletes their votes, reviews, saved spots, devices and viewing history. Their chat messages stay, without a name. Also take away their access in your sign-in provider, or they'll come back as a new member the next time they sign in.
+- **Removing someone completely:** use **Remove** on the Manage members page. This deletes their votes, reviews, saved spots, devices and viewing history. Their chat messages stay, without a name. Also take away their access in your sign-in provider, or they'll come back as a new member the next time they sign in.
 - **Leaving.** Members can leave by themselves: **My settings > Leave the club**, confirmed by typing "leave". It does the same as Remove. With `LEAVE_URL` set, they're then taken to your sign-in provider to delete their account there too (see [Letting members leave](authentication.md#letting-members-leave)). Admins don't get the button; they leave by being taken out of the admin group.
 - **Signing out** of the club doesn't sign you out of the sign-in provider. Use the provider for that.
 
@@ -28,7 +28,7 @@ Members, the admin tools, updating, storage and backups, and the security notes.
 
 ## Admin tools
 
-Admins get three more pages: **Streams**, **Members** and **Settings**. On a computer they're tabs at the top; on a phone they share one **Admin** tab in the bottom bar, which opens a small menu.
+Admins get three more pages: **Streams**, **Manage members** and **Settings**. On a computer they're tabs at the top (Manage members shows as **Manage**); on a phone they share one **Admin** tab in the bottom bar, which opens a small menu. The **Members** tab everyone has is the club's list of members; it links to Manage members for admins.
 
 - **Members:**
   - shows the pick order, with ↑/↓ to reorder it
@@ -57,6 +57,8 @@ Admins get three more pages: **Streams**, **Members** and **Settings**. On a com
   - time limits, and whether a round ends early once everyone has rated the movie
   - which events send emails and notifications
   - video quality
+  - the direct video address: video straight from your server, around Cloudflare (see [reverse-proxy.md](reverse-proxy.md#direct-video-address-video-around-cloudflare))
+  - video storage: movies copied to a private Cloudflare R2 bucket and played from there, so movie night doesn't use your home upload (see [video-storage.md](video-storage.md))
   - email
   - Discord
   - Radarr

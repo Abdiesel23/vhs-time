@@ -8,11 +8,6 @@ import { availabilityText } from './watch.js';
 
 let data = null; // what /api/reviews sent: { club, movies }
 
-const clubHTML = (c) =>
-  c.avg != null
-    ? `<div class="card club-score">${starsHTML(c.avg)} <b>${c.avg.toFixed(1)}</b> <span class="muted small">club average across ${plural(c.rated, 'rated movie')}${c.movies > c.rated ? ` (${c.movies} picked in all)` : ''}</span></div>`
-    : '';
-
 function scoreHTML(r) {
   if (!r.n) return '<span class="muted small">No reviews yet</span>';
   if (r.avg == null)
@@ -81,7 +76,6 @@ export async function renderReviews() {
   }
   view.innerHTML = `<div class="weekhead"><h2>Reviews</h2></div>
       <p class="muted">Rate and review any movie the club has picked. Everyone else's reviews show once you've rated a movie yourself.</p>
-      <div id="clubScore">${clubHTML(data.club)}</div>
       <div class="card">${data.movies.map(itemHTML).join('')}</div>`;
 }
 
@@ -111,8 +105,6 @@ export async function saveInlineReview(form) {
   const el = $(`#rv-${movieId}`);
   if (!r || !el) return;
   el.outerHTML = itemHTML(r);
-  const club = $('#clubScore');
-  if (club) club.innerHTML = clubHTML(data.club);
   const box = $(`#hr-${movieId}`);
   const toggle = $(`#rv-${movieId} [data-act="toggleReviews"]`);
   if (box && toggle) {

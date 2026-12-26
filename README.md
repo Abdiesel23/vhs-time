@@ -80,6 +80,7 @@ To update: save a backup (**Settings > Backups**), `docker compose down`, replac
 |---|---|
 | [Unraid](docs/unraid.md) · [Linux and NAS](docs/linux.md) · [Windows](docs/windows.md) | Installing on your system |
 | [Reverse proxy](docs/reverse-proxy.md) | HTTPS with Caddy, Nginx Proxy Manager or Traefik |
+| [Video storage](docs/video-storage.md) | Play movies from Cloudflare R2 instead of your home connection (optional) |
 | [Sign-in](docs/authentication.md) | Authentik, Authelia, Pocket ID and others; members and admins |
 | [Using the club](docs/using-the-club.md) | Rounds, getting and converting the movie, watching together, quality, casting, subtitles |
 | [Notifications](docs/notifications.md) | Email, phone and Discord |

@@ -193,10 +193,27 @@ function createVideos({
     const rel = String(file || '')
       .trim()
       .replace(/\\/g, '/');
+    if (!rel) throw new HttpError(400, 'Choose a video file from the media folder');
+    const ext = path.extname(rel).toLowerCase();
+    if (ext === '.iso' || ext === '.img')
+      throw new HttpError(
+        400,
+        `This is a disc image (${ext}), which can't be played. Use a rip of the movie instead (.mkv or .mp4).`,
+      );
+    if (!VIDEO_EXT.has(ext))
+      throw new HttpError(
+        400,
+        `"${ext || 'No ending'}" isn't a video type the app can use. Choose a video file (.mkv, .mp4, .avi...).`,
+      );
     const abs = mediaPath(rel);
-    if (!rel || !abs || !isFile(abs) || !VIDEO_EXT.has(path.extname(rel).toLowerCase())) {
-      throw new HttpError(400, 'Choose a video file from the media folder');
-    }
+    const inside = path.resolve(MEDIA_DIR, rel);
+    if (!abs && (inside === MEDIA_DIR || inside.startsWith(MEDIA_DIR + path.sep)))
+      throw new HttpError(
+        400,
+        "That file is a shortcut (link) to somewhere outside the media and library folders, which the app won't follow",
+      );
+    if (!abs || !isFile(abs))
+      throw new HttpError(400, "Choose a video file from the media folder (that one isn't there)");
     const dup = db.prepare('SELECT title FROM movies WHERE file = ? AND id IS NOT ?').get(rel, selfId);
     if (dup) throw new HttpError(400, `That file is already attached to "${dup.title}"`);
     return rel;

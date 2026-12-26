@@ -86,7 +86,7 @@ export function renderWatch() {
           <div class="player-box">
           <div class="player-wrap">
             ${m.prep.status !== 'ready' ? `<div class="empty"><h2>${m.prep.status === 'failed' ? 'This video could not be prepared' : 'Getting the video ready...'}</h2><p class="muted">${m.prep.status === 'failed' ? esc(m.prep.error) : 'It will start loading here by itself when it is ready.'}</p></div>` : ''}
-            <video id="vid" data-ready="${m.prep.status === 'ready' ? 1 : 0}" ${m.prep.status !== 'ready' ? 'class="hidden"' : ''} controls controlslist="nofullscreen" playsinline preload="metadata" ${m.prep.status === 'ready' && !m.hls ? `src="/stream/${m.id}"` : ''}>${m.hasSubs ? `<track kind="subtitles" src="/subs/${m.id}" srclang="${esc(subsTrack(m.subsLang).lang)}" label="${esc(subsTrack(m.subsLang).label)}">` : ''}</video>
+            <video id="vid" data-ready="${m.prep.status === 'ready' ? 1 : 0}" ${m.prep.status !== 'ready' ? 'class="hidden"' : ''} controls controlslist="nofullscreen" playsinline preload="metadata" ${m.prep.status === 'ready' && !m.hls && !state.S.videoUrl && !state.S.videoStorage ? `src="/stream/${m.id}"` : ''}>${m.hasSubs ? `<track kind="subtitles" src="/subs/${m.id}" srclang="${esc(subsTrack(m.subsLang).lang)}" label="${esc(subsTrack(m.subsLang).label)}">` : ''}</video>
             <button class="fs-catch" id="fsCatch" type="button" title="Full screen" aria-label="Full screen"></button>
             <button class="tap hidden" id="tap" type="button">▶ Tap to join playback</button>
             <div class="cast-overlay hidden" id="castOverlay" aria-live="polite"></div>

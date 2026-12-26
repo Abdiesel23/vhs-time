@@ -219,6 +219,18 @@ CREATE TABLE IF NOT EXISTS positions (
   last_used   INTEGER,
   device      TEXT NOT NULL DEFAULT ''
 )`);
+  // The direct video address (see src/video-address.js): a pass lets one member's browser fetch one movie's video from
+  // that address, which has no sign-in of its own. It lasts only as long as the sign-in it was made from.
+  db.exec(`CREATE TABLE IF NOT EXISTS video_passes (
+  hash        TEXT PRIMARY KEY,           -- sha256 of the pass; the pass itself is only ever in the video's address
+  session     TEXT NOT NULL,              -- the sign-in it belongs to (sessions.token): signing out ends it
+  user_id     INTEGER NOT NULL,
+  movie_id    INTEGER NOT NULL,
+  created_at  TEXT NOT NULL,
+  expires_at  INTEGER NOT NULL,           -- ms since 1970
+  revoked     INTEGER NOT NULL DEFAULT 0
+)`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_video_passes_user ON video_passes(user_id)');
   // Getting a picked movie through Radarr (see fetcher.js): one row per movie
   db.exec(`CREATE TABLE IF NOT EXISTS fetches (
   movie_id    INTEGER PRIMARY KEY,
@@ -243,6 +255,9 @@ CREATE TABLE IF NOT EXISTS positions (
       .all()
       .map((c) => c.name);
     if (!fetchCols.includes('search_cmd')) db.exec('ALTER TABLE fetches ADD COLUMN search_cmd INTEGER'); // Radarr's id for the last search we asked for
+    // a movie from your own Radarr list, switched to the club's profile for this download: what to put back afterwards,
+    // as JSON { profileId, monitored }. Cleared once it's put back.
+    if (!fetchCols.includes('restore')) db.exec('ALTER TABLE fetches ADD COLUMN restore TEXT');
   }
   // Streaming history for the Streams page (see stream-history.js): data sent per day, kept 30 days
   db.exec(`CREATE TABLE IF NOT EXISTS stream_days (

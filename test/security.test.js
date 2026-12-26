@@ -32,6 +32,8 @@ const { call, addUser, db, routes } = require('./helpers/harness');
     '/api/logout',
     '/vendor/hls.js',
     '/cast/:pass/:name',
+    '/v/:pass/:name', // the direct video address: the pass is the permission (see video-address.test.js)
+    '/v/check', // the Settings check for that address: answers only that it's this app
     '/',
     '/index.html',
     '/js/:tag/:name', // the page's own scripts, public like every other static file (no member data)

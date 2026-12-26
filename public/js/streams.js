@@ -215,7 +215,7 @@ function drawStreams() {
       <div class="weekhead"><h2>Streams</h2></div>
       <p class="muted mb-2">How much the club streams, live.</p>
       <details class="how mb-3" id="streamsHow" ${howOpen ? 'open' : ''}><summary>How this works</summary>
-        <p class="muted small">The page updates every few seconds. Players download ahead, so someone watching can look idle for a minute while their buffer is full. "On the Watch page" counts everyone with the player open, paused or not. Each viewer uses up to about ${esc(d.limits.maxMbps || 6)} Mbps at 1080p, less on 720p and 480p.</p>
+        <p class="muted small">The page updates every few seconds. Players download ahead, so someone watching can look idle for a minute while their buffer is full. "On the Watch page" counts everyone with the player open, paused or not. Each viewer uses up to about ${esc(d.limits.maxMbps || 6)} Mbps at 1080p, less on 720p and 480p. Viewers playing from video storage (Cloudflare R2) are marked <b>estimated</b>: their video doesn't pass through this server, so it's worked out from where they are in the movie, and it isn't counted in Live bandwidth or Sent.</p>
       </details>
       <div class="status-grid streams-tiles">
         ${

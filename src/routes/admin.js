@@ -43,6 +43,8 @@ module.exports = function registerAdminRoutes(ctx) {
     subtitles,
     toolCheck,
     transcoder,
+    storage,
+    videoAddress,
     videoLimits,
   } = ctx;
 
@@ -64,6 +66,8 @@ module.exports = function registerAdminRoutes(ctx) {
       emailReady: notifier.emailReady(),
       discord: discord.view(),
       video: (({ maxMbps, maxHeight, ladder }) => ({ maxMbps, maxHeight, ladder }))(videoLimits()),
+      videoAddress: { url: videoAddress.url(), fromEnv: videoAddress.fromEnv, envProblem: videoAddress.envProblem },
+      storage: storage.view(),
       radarr: { ...radarr.view(), library: { path: LIBRARY_DIR, mounted: libraryMounted() }, problems: radarrProblems },
       subtitles: subtitles.view(),
       movieInfo: movieInfo.view(),
@@ -74,6 +78,27 @@ module.exports = function registerAdminRoutes(ctx) {
   }
 
   app.get('/api/admin/settings', auth, adminOnly, (req, res) => res.json(settingsView()));
+
+  // Settings > Video storage > Check: puts a small file in the bucket and reads it back (the browser then opens the
+  // signed link, to check the bucket lets the club's pages in). Uses what's typed in, before it's saved.
+  app.post(
+    '/api/admin/storage/test',
+    auth,
+    adminOnly,
+    rateLimit(20, 10 * 60_000),
+    ah(async (req, res) => {
+      try {
+        res.json(await storage.test(req.body || {}));
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }),
+  );
+  // ... > Upload now: tries failed uploads again straight away (they're retried on their own every 10 minutes)
+  app.post('/api/admin/storage/sync', auth, adminOnly, rateLimit(20, 10 * 60_000), (req, res) => {
+    storage.sync({ force: true }).catch(() => {});
+    res.json({ ok: true });
+  });
 
   // Settings' Save sends every card at once. They're saved in one go (a database transaction): if any card has a value
   // that's refused, nothing at all is saved, and the error names that one; otherwise an earlier card would be saved and
@@ -149,6 +174,20 @@ module.exports = function registerAdminRoutes(ctx) {
     if (!notifier.usingEnv && typeof password === 'string' && password.length)
       settings.setSecret('mail.pass', cleanMailPassword(password));
     if (!notifier.usingEnv && req.body && req.body.clearPassword === true) settings.setSecret('mail.pass', '');
+    if (req.body && typeof req.body.videoUrl === 'string' && !videoAddress.fromEnv) {
+      try {
+        videoAddress.save(req.body.videoUrl);
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }
+    if (req.body && req.body.storage && typeof req.body.storage === 'object') {
+      try {
+        storage.save(req.body.storage);
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }
     if (req.body && req.body.video) {
       const maxMbps = Number(req.body.video.maxMbps),
         maxHeight = Number(req.body.video.maxHeight);

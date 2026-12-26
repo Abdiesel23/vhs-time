@@ -48,7 +48,7 @@ const { createTranscoder } = require('./src/transcode');
 const { createDiscord } = require('./src/discord');
 const { createPush } = require('./src/push');
 const { createSubtitles } = require('./src/subtitles');
-const { createRadarr, radarrHealth } = require('./src/radarr');
+const { createAlertGate, createRadarr, radarrHealth } = require('./src/radarr');
 const { createFetcher } = require('./src/fetcher');
 const { createBackups } = require('./src/backup');
 
@@ -138,6 +138,12 @@ function videoLimits() {
   const maxHeight = v.maxHeight === undefined ? ENV_MAX_HEIGHT : Number(v.maxHeight);
   return { maxMbps, maxKbps: Math.round(maxMbps * 1000), maxHeight, ladder: v.ladder !== false };
 }
+// The direct video address (Settings > Video address, or VIDEO_URL): video straight from this server, around Cloudflare.
+const videoAddress = require('./src/video-address').createVideoAddress({
+  settings,
+  envUrl: process.env.VIDEO_URL,
+  publicUrl: PUBLIC_URL,
+});
 const notifier = createNotifier({ settings, publicUrl: PUBLIC_URL });
 const discord = createDiscord({ settings, clubName: CLUB_NAME });
 const subtitles = createSubtitles({ settings }); // OpenSubtitles (see subtitles.js)
@@ -274,7 +280,10 @@ const videos = createVideos({
   posters,
   broadcastState: () => broadcastState(),
   pushStateSoon: () => pushStateSoon(),
-  onPlayable: (movieId) => moviePlayable(movieId),
+  onPlayable: (movieId) => {
+    moviePlayable(movieId);
+    storage.sync().catch(() => {}); // copy it to video storage now rather than at the next minute
+  },
   currentWeek: () => currentWeek(),
 });
 const {
@@ -298,6 +307,18 @@ const {
   subsVtt,
   validFile,
 } = videos;
+// Video storage (Settings > Video storage): prepared videos copied to Cloudflare R2, and played from there.
+const storage = require('./src/storage').createStorage({
+  db,
+  settings,
+  keepRounds: require('./src/config').KEEP_ROUNDS,
+  getMovie,
+  convertedPath,
+  mediaPath,
+  isFile,
+  isReady,
+  CONVERT_DIR,
+});
 
 const ok = (res) => {
   reconcile();
@@ -361,6 +382,14 @@ function adminOnly(req, res, next) {
 // ───────────────────────── Web server and request checks ─────────────────────────
 const app = express();
 if (TRUST_PROXY) app.set('trust proxy', TRUST_PROXY);
+// The video address serves the video and TV links only: every other page answers "not found" there, so the club's
+// pages are never reachable around the club's own front door (sign-in, Cloudflare).
+app.use((req, res, next) => {
+  const vh = videoAddress.host();
+  if (!vh || String(req.headers.host || '').toLowerCase() !== vh) return next();
+  if (/^\/(v|cast)\//.test(req.path)) return next();
+  res.status(404).type('text/plain').send('Not found');
+});
 app.disable('x-powered-by');
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -378,6 +407,8 @@ const WS_ORIGIN = (() => {
   }
 })();
 app.use((req, res, next) => {
+  // the direct video address and video storage (R2), when set: the player loads video from there
+  const video = [videoAddress.url(), storage.origin()].filter(Boolean).join(' ');
   res.set({
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
@@ -389,9 +420,9 @@ app.use((req, res, next) => {
     'Content-Security-Policy':
       // blob: lets the adaptive player (hls.js) hand the video to the browser; without it nothing plays
       // img-src: posters come through the app too, so nothing outside is loaded
-      "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; " +
+      `default-src 'self'; img-src 'self' data:; media-src 'self' blob:${video ? ' ' + video : ''}; worker-src 'self' blob:; ` +
       "style-src 'self' 'unsafe-inline'; script-src 'self' https://www.gstatic.com; " + // gstatic: Google's Cast button
-      `connect-src 'self'${WS_ORIGIN ? ' ' + WS_ORIGIN : ''}; form-action 'self'; base-uri 'self'; frame-ancestors 'none'`,
+      `connect-src 'self'${WS_ORIGIN ? ' ' + WS_ORIGIN : ''}${video ? ' ' + video : ''}; form-action 'self'; base-uri 'self'; frame-ancestors 'none'`,
   });
   next();
 });
@@ -560,7 +591,7 @@ const fetcher = createFetcher({
 });
 
 const radarrProblems = { at: null, list: [] }; // updated in place by checkRadarrHealth
-const alerted = new Map(); // problem text -> when the admins were last told
+const radarrAlerts = createAlertGate({ after: 3, quietHours: 12 }); // told after 3 checks in a row (about 15 minutes)
 const mediaWritable = () => {
   try {
     fs.accessSync(MEDIA_DIR, fs.constants.W_OK);
@@ -574,14 +605,9 @@ async function checkRadarrHealth() {
   const list = await radarrHealth(radarr, { libraryMounted: libraryMounted(), mediaWritable: mediaWritable() });
   const before = new Set(radarrProblems.list.map((p) => p.text));
   Object.assign(radarrProblems, { at: new Date().toISOString(), list });
-  const fresh = list.filter(
-    (p) => p.level === 'error' && !before.has(p.text) && Date.now() - (alerted.get(p.text) || 0) > 12 * 3600e3,
-  );
+  for (const p of list) if (!before.has(p.text)) console.warn(`Radarr problem: ${p.text}`); // logged straight away
+  const fresh = radarrAlerts.check(list); // but admins are told only if it lasts (a nightly restart doesn't)
   if (fresh.length) {
-    for (const p of fresh) {
-      alerted.set(p.text, Date.now());
-      console.warn(`Radarr problem: ${p.text}`);
-    }
     const text = `VHS Time found a problem that will stop movies from being downloaded:\n\n${fresh.map((p) => `• ${p.text}`).join('\n')}\n\nDetails are in Settings > Radarr. Until it's fixed you can still attach files by hand.`;
     // to admins only, never the club's Discord channel (see notifyAdmins above)
     if (notifyOn('radarr', 'push'))
@@ -627,6 +653,8 @@ const { buildState, previousRound } = createPageState({
   fetcher,
   radarr,
   radarrProblems,
+  storage,
+  videoAddress,
 });
 app.get('/api/state', auth, (req, res) => res.json(buildState(req.user)));
 
@@ -757,6 +785,9 @@ const activeCasts = () =>
     }));
 setInterval(() => {
   db.prepare('DELETE FROM cast_passes WHERE expires_at < ?').run(Date.now() - 24 * 3600e3);
+  db.prepare('DELETE FROM video_passes WHERE expires_at < ? OR session NOT IN (SELECT token FROM sessions)').run(
+    Date.now(),
+  );
   for (const hash of castPlaces.keys())
     if (!db.prepare('SELECT 1 FROM cast_passes WHERE hash = ? AND revoked = 0').get(hash)) castPlaces.delete(hash);
 }, 3600e3).unref();
@@ -816,7 +847,16 @@ function removeMember(u) {
       db.prepare('UPDATE weeks SET picker_locked = 0, turn_user_id = NULL WHERE id = ?').run(w.id); // the turn moves on
     db.prepare('UPDATE weeks SET turn_user_id = NULL WHERE turn_user_id = ?').run(u.id);
     // explicit deletes: databases created before the foreign-key cascades existed don't have them
-    for (const t of ['push_subs', 'cast_passes', 'genre_votes', 'week_skips', 'reviews', 'positions', 'sessions'])
+    for (const t of [
+      'push_subs',
+      'cast_passes',
+      'video_passes',
+      'genre_votes',
+      'week_skips',
+      'reviews',
+      'positions',
+      'sessions',
+    ])
       db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(u.id);
     db.prepare('DELETE FROM stream_sessions WHERE user_id = ?').run(u.id);
     db.prepare('UPDATE chat SET user_id = NULL WHERE user_id = ?').run(u.id);
@@ -831,6 +871,8 @@ function removeMember(u) {
 // ───────────────────────── Routes ─────────────────────────
 // Each file in src/routes adds the routes for one part of the app. They get what they need from this context.
 const ctx = {
+  videoAddress,
+  storage,
   backups,
   reviewStats,
   unlockIfPicker,
@@ -912,10 +954,12 @@ require('./src/routes/library')(ctx);
 require('./src/routes/subtitles')(ctx);
 require('./src/routes/radarr')(ctx);
 require('./src/routes/members')(ctx);
+require('./src/routes/club')(ctx);
 require('./src/routes/messages')(ctx);
 require('./src/routes/admin')(ctx);
 require('./src/routes/watching')(ctx);
 require('./src/routes/cast')(ctx);
+require('./src/routes/video-links')(ctx);
 
 // ───────────────────────── Pages, static files and errors ─────────────────────────
 // Must stay after every route: unknown /api paths get a 404, and errors become a JSON message.

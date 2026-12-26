@@ -16,6 +16,8 @@ function createPageState({
   fetcher,
   radarr,
   radarrProblems,
+  videoAddress,
+  storage,
 }) {
   const {
     activeUsersOrdered,
@@ -93,6 +95,9 @@ function createPageState({
       club: { discordInvite: discord.invite() },
       members,
       search: { enabled: movieInfo.enabled(), name: movieInfo.name(), browse: movieInfo.canBrowse() },
+      // the direct video address ('' for none): the Watch page gets its video there (signed-in members only)
+      videoUrl: videoAddress ? videoAddress.url() : '',
+      videoStorage: storage ? storage.on() : false, // the player asks where to play from first (src/storage.js)
       week: null,
     };
     // For the Members page: where admin status comes from (whether each rule is in use, never the group or addresses).
@@ -188,6 +193,10 @@ function createPageState({
       out.previous.myReview =
         db.prepare('SELECT rating, body FROM reviews WHERE movie_id = ? AND user_id = ?').get(pm, user.id) || null;
       out.previous.stats = { n: reviewStats(pm).n, changed: lastReviewAt(pm) };
+      // started watching it (a saved spot, even back at the start): the card on the Round page says "Rate it" then
+      out.previous.started = !!db
+        .prepare('SELECT 1 FROM positions WHERE movie_id = ? AND user_id = ?')
+        .get(pm, user.id);
     }
     if (!user.is_admin) {
       // what went wrong while preparing (file paths, ffmpeg messages) is for admins

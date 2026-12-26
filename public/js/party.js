@@ -1,7 +1,7 @@
 // Watching together: keeping players in sync, chat, reactions, and where you stopped.
 import { state } from './state.js';
 import { $, $$, localStore, toast } from './helpers.js';
-import { destroyHls } from './quality.js';
+import { destroyHls, playingFrom } from './quality.js';
 import { applyLayout } from './watch-layout.js';
 
 export function setupParty(m, weekId) {
@@ -87,6 +87,7 @@ export function setupParty(m, weekId) {
     sendPos(m.id, 0);
   });
   vid.addEventListener('error', () => {
+    if (p.src && p.src.kind !== 'club') return; // storage or the direct address had a hiccup: the player moves on (quality.js)
     const n = $('#partyNote');
     if (n) n.textContent = "Your browser couldn't play this file. MP4 (H.264/AAC) or WebM works best.";
   });
@@ -125,7 +126,9 @@ export const fmtClock = (sec) => {
 /** Save where you are, so another device can pick up from here. */
 export function sendPos(movieId, sec, beacon) {
   const url = `/api/movies/${movieId}/position`;
-  const body = JSON.stringify({ seconds: Math.max(0, Math.floor(sec)) });
+  const p = state.party;
+  const from = p && p.movieId === movieId ? playingFrom(p) : null; // playing from video storage: for the Streams page
+  const body = JSON.stringify({ seconds: Math.max(0, Math.floor(sec)), ...(from || {}) });
   if (beacon && navigator.sendBeacon) {
     try {
       if (navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))) return;

@@ -6,6 +6,7 @@ import { actions } from './actions.js';
 import { renderHome, tickDeadline } from './home.js';
 import { renderLibrary } from './library.js';
 import { renderMembers } from './members.js';
+import { renderClub } from './club.js';
 import { renderReviews } from './reviews.js';
 import { teardownParty } from './party.js';
 import { renderStreams, stopStreams } from './streams.js';
@@ -38,12 +39,13 @@ export function navigate() {
     history.replaceState(null, '', '#/reviews');
     return navigate();
   }
-  let next = ['home', 'watch', 'reviews', 'library', 'streams', 'members', 'settings'].includes(wanted)
+  let next = ['home', 'watch', 'reviews', 'library', 'streams', 'members', 'settings', 'club'].includes(wanted)
     ? wanted
     : 'home';
   if (ADMIN_ROUTES.includes(next) && !state.me.isAdmin) next = 'home';
   if (state.route === 'streams' && next !== 'streams') stopStreams();
   state.watchWeek = next === 'watch' && Number(arg) > 0 ? Number(arg) : null;
+  state.clubMember = next === 'club' && Number(arg) > 0 ? Number(arg) : null; // #/club/<id>: one member's reviews
   if (state.route === 'watch' && next !== 'watch') teardownParty();
   // opening Settings: fresh from the server, so a change made meanwhile (by another admin, on another device, or a
   // restored backup) is shown, and saving can't put older values back over it
@@ -66,5 +68,6 @@ export function renderRoute(fromState) {
   // the saved settings would wipe whatever the admin is typing. Nothing on it depends on the club's live state.
   else if (!fromState && state.route === 'settings') renderAdminSettings();
   else if (!fromState && state.route === 'reviews') renderReviews();
+  else if (!fromState && state.route === 'club') renderClub();
   else if (!fromState && state.route === 'library') renderLibrary();
 }

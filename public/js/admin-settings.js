@@ -18,6 +18,7 @@ export async function renderAdminSettings() {
     m = s.mail;
   setTimeout(loadStatus, 0);
   setTimeout(autoCheckMovieInfo, 0);
+  setTimeout(loadRadarrLists, 0);
   const status = (ok, onText, offText) => `<span class="badge ${ok ? 'good' : ''}">${ok ? onText : offText}</span>`;
   view.innerHTML = `
       <h2>Settings</h2>
@@ -50,6 +51,8 @@ ${
         </div>
 
         ${videoCardHTML(s.video || { maxMbps: 6, maxHeight: 1080 })}
+        ${videoAddressCardHTML(s.videoAddress || {})}
+        ${storageCardHTML(s.storage || {})}
 
         ${notifyCardHTML(s.notifyEvents, s.pushOn !== false)}
         ${discordCardHTML(s.discord || {})}
@@ -71,6 +74,7 @@ ${
       </form>
       ${backupCardHTML(s.backups)}`;
   foldSettings();
+  checkVideoAddress();
 }
 // ── section shortcuts, and cards folded to one line ──
 // Each card folds to its title and status ("Using TMDB · tap to change"), so the page shows what needs attention.
@@ -79,6 +83,8 @@ ${
 const SECTION_NAMES = {
   'Email (SMTP)': 'Email',
   'Video quality for streaming': 'Video',
+  'Direct video address': 'Video address',
+  'Video storage (Cloudflare R2)': 'Storage',
   'Radarr (get movies automatically)': 'Radarr',
   'Subtitles (OpenSubtitles)': 'Subtitles',
 };
@@ -367,6 +373,150 @@ function videoCardHTML(v) {
           <p class="muted small m-0">Applies to files attached from now on. To redo one already attached, use <b>Prepare again</b> in the Library.</p>
         </div>`;
 }
+// The direct video address (see src/video-address.js and docs/reverse-proxy.md, "Direct video address").
+function videoAddressCardHTML(a) {
+  return `
+        <div class="card" id="videoAddressCard">
+          <div class="row between"><h3 class="m-0">Direct video address</h3><span class="badge" id="vaBadge">${a.url ? 'Checking...' : 'Off'}</span></div>
+          <p class="muted small">Send the video itself straight from this server, around Cloudflare, while pages and sign-in stay on the club's own address. Cloudflare's terms don't allow video through its proxy on plans below Enterprise.</p>
+          <details class="how mb-2"><summary>How this works</summary>
+            <p class="muted small">Make a second address, such as <b>video.${esc(location.hostname.split('.').slice(-2).join('.'))}</b>, that points straight at your server: in Cloudflare, its DNS record is <b>DNS only</b> (grey cloud), and in your reverse proxy it goes to this app <b>without</b> the sign-in in front. The app then gives each member's browser a private link for the movie, good for 12 hours and only while they're signed in, and TVs get their links there too. That address answers nothing else. It does show your server's internet address publicly. Setup, step by step: docs/reverse-proxy.md, "Direct video address".</p>
+          </details>
+          <div class="field"><label for="vaUrl">Video address <span class="muted">(leave empty to send video from the club's own address, as now)</span></label>
+            <input id="vaUrl" name="videoUrl" value="${esc(a.draft ?? a.url ?? '')}" placeholder="https://video.example.com" autocapitalize="off" autocomplete="off" ${a.fromEnv ? 'disabled' : ''}>
+            ${a.fromEnv ? '<span class="muted small">Set by VIDEO_URL in .env.</span>' : ''}${a.envProblem ? `<span class="small error">${esc(a.envProblem)}</span>` : ''}</div>
+          <div class="row"><button type="button" data-act="checkVideoAddress"${a.url ? '' : ' disabled'}>Check the address</button><span class="muted small" id="vaInfo"></span></div>
+        </div>`;
+}
+/**
+ * Checks the saved video address from this browser: does it answer as this app, with no sign-in page in between, and
+ * not through Cloudflare's proxy? Returns { ok, text } and updates the card's badge.
+ */
+export async function checkVideoAddress() {
+  const url = state.S && state.S.videoUrl;
+  const badge = $('#vaBadge'),
+    info = $('#vaInfo');
+  const show = (cls, chip, text) => {
+    if (badge) {
+      badge.className = `badge ${cls}`;
+      badge.textContent = chip;
+    }
+    if (info) info.textContent = text;
+    const line = $('#videoAddressCard .fold-line'); // the folded card's one line
+    if (line) line.textContent = `${chip} · ${matchMedia('(hover: hover)').matches ? 'click' : 'tap'} to change`;
+    if (cls === 'warn' && $('#videoAddressCard')) setFold($('#videoAddressCard'), true); // a problem: show the card
+  };
+  if (!url) return show('', 'Off', '');
+  show('', 'Checking...', 'Checking...');
+  try {
+    const res = await fetch(`${url}/v/check`, { credentials: 'omit', redirect: 'manual', cache: 'no-store' });
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))
+      return show(
+        'warn',
+        'Not working',
+        'The address is sending people to a sign-in page. Take the sign-in off that address in your reverse proxy.',
+      );
+    const d = await res.json().catch(() => null);
+    if (!d || !d.vhsVideo)
+      return show(
+        'warn',
+        'Not working',
+        "Something answers there, but it isn't this app. Check where the address points in your reverse proxy.",
+      );
+    if (d.throughCloudflare)
+      return show(
+        'warn',
+        'Through Cloudflare',
+        'It works, but still goes through Cloudflare. Set its DNS record to DNS only (grey cloud).',
+      );
+    return show('good', 'Working', `Video comes straight from your server at ${url.replace(/^https?:\/\//, '')}.`);
+  } catch {
+    return show(
+      'warn',
+      'Not working',
+      "Can't reach it from here. Check its DNS record, your reverse proxy, and its certificate. Until it works, video comes from the club's own address.",
+    );
+  }
+}
+// Video storage on Cloudflare R2 (see src/storage.js and docs/video-storage.md).
+const size = (n) => (n >= 1e9 ? gb(n) : `${Math.max(1, Math.round(n / 1e6))} MB`);
+function storageCardHTML(o) {
+  const env = o.fromEnv || {};
+  const stored = o.stored || [];
+  const failed = stored.filter((r) => r.status === 'failed');
+  const uploading = stored.find((r) => r.status === 'uploading');
+  const used = stored.filter((r) => r.status === 'ready').reduce((n, r) => n + r.bytes, 0);
+  const [cls, chip] = !o.enabled
+    ? ['', 'Off']
+    : failed.length
+      ? ['warn', 'Upload failed']
+      : uploading
+        ? ['', `Uploading ${Math.round(uploading.progress * 100)}%`]
+        : ['good', 'On'];
+  const status = (r) =>
+    r.status === 'ready'
+      ? `In storage · ${size(r.bytes)}`
+      : r.status === 'uploading'
+        ? `Uploading · ${Math.round(r.progress * 100)}% of ${size(r.bytes)}`
+        : `<span class="error">Couldn't upload: ${esc(r.error)}</span>`;
+  const field = (id, name, label, value, k, extra = '') =>
+    `<div class="field"><label for="${id}">${label}</label><input id="${id}" name="${name}" value="${esc(value || '')}" autocapitalize="off" autocomplete="off" spellcheck="false" ${env[k] ? 'disabled' : ''} ${extra}>${env[k] ? '<span class="muted small">Set in .env.</span>' : ''}</div>`;
+  return `
+        <div class="card" id="storageCard">
+          <div class="row between"><h3 class="m-0">Video storage (Cloudflare R2)</h3><span class="badge ${cls}" id="r2Badge">${esc(chip)}</span></div>
+          <p class="muted small">Copy this round's and last round's movie to a private Cloudflare R2 bucket, and play them from there, so movie night doesn't use your home upload. Storage costs about 2 cents per GB a month after the first 10 GB; watching is free.</p>
+          <details class="how mb-2"><summary>How this works</summary>
+            <p class="muted small">Once a movie is prepared, the app uploads its video to your bucket (the quality levels too). Members' players then get a <b>private link</b> to it, good for 6 hours, made only for signed-in members, and TVs are sent there too. Until the upload finishes, or if storage doesn't answer, video comes from the direct video address or the club's own address, as now. When a round ends, the movie from two rounds back is deleted from the bucket, just like cleanup does here. On the Streams page, viewers playing from storage are <b>estimated</b> from where they are in the movie, since their video doesn't pass through this server. Setup, step by step: docs/video-storage.md.</p>
+          </details>
+          <label class="check mb-2"><input type="checkbox" name="r2On" ${o.enabled ? 'checked' : ''} ${env.account ? 'disabled' : ''}> <span><b>Play movies from video storage</b></span></label>
+          <div class="grid2">
+            ${field('r2Account', 'r2Account', 'Account ID', o.account, 'account', 'placeholder="32 letters and numbers, from R2\'s overview page"')}
+            ${field('r2Bucket', 'r2Bucket', 'Bucket name', o.bucket, 'bucket', 'placeholder="vhs-time"')}
+            ${field('r2Key', 'r2Key', 'Access key ID', o.accessKey, 'accessKey')}
+            <div class="field"><label for="r2Secret">Secret access key</label><input id="r2Secret" name="r2Secret" type="password" autocomplete="new-password" placeholder="${o.hasSecret ? '•••••••• saved. Type to replace' : 'Shown once when you make the API token'}" ${env.secret ? 'disabled' : ''}>${env.secret ? '<span class="muted small">Set in .env.</span>' : ''}</div>
+          </div>
+          <div class="row"><button type="button" data-act="checkStorage">Check storage</button>${failed.length ? '<button type="button" data-act="retryStorage">Try uploading again</button>' : ''}<span class="muted small" id="r2Info"></span></div>
+          ${
+            stored.length
+              ? `<ul class="storage-list small">${stored.map((r) => `<li><b>${esc(r.title)}</b> · ${status(r)}</li>`).join('')}</ul>
+          <p class="muted small mb-0">Using about ${size(used)} of storage.</p>`
+              : o.enabled
+                ? '<p class="muted small mt-2 mb-0">Nothing in storage yet. Movies are uploaded once they\'re picked and prepared.</p>'
+                : ''
+          }
+        </div>`;
+}
+/** Settings > Video storage > Check: the server puts a file in the bucket and reads it back; this browser then opens
+ * its private link, which needs the bucket's CORS policy to let the club's pages in (the computer player needs it). */
+export async function checkStorage() {
+  const info = $('#r2Info');
+  const say = (t, bad) => {
+    if (!info) return;
+    info.textContent = t;
+    info.classList.toggle('error', !!bad);
+  };
+  say('Checking...');
+  const d = readAdminForm().storage || {};
+  let r;
+  try {
+    r = await post('/api/admin/storage/test', d);
+  } catch (e) {
+    return say(e.message, true);
+  }
+  const saved = (state.adminSettings.storage || {}).origin;
+  if (!saved || !r.link.startsWith(saved + '/'))
+    return say('The bucket works from the server. Save, then check again to test it from browsers too.');
+  try {
+    const text = await (await fetch(r.link, { credentials: 'omit', cache: 'no-store' })).text();
+    if (text !== r.expect) throw new Error();
+  } catch {
+    return say(
+      "The server can use the bucket, but browsers can't read from it: add the CORS policy from docs/video-storage.md to the bucket.",
+      true,
+    );
+  }
+  say('Working: the server can upload, and browsers can play from it.');
+}
 function discordCardHTML(d) {
   const ev = d.events || {},
     labels = d.eventLabels || {};
@@ -405,6 +555,44 @@ export function radarrProblemsHTML(list, checkBtn) {
   return `<div class="problems">${list.map((p) => `<p class="${p.level === 'error' ? 'error' : 'warn'} small mt-1 mb-1">${p.level === 'error' ? '⚠' : '•'} ${esc(p.text)}</p>`).join('')}
       ${checkBtn ? '<button type="button" class="sm mt-2" data-act="checkRadarr">Check again</button>' : ''}</div>`;
 }
+/**
+ * The Radarr card's lists (quality profiles, root folders) come from Radarr itself. They're fetched by themselves once
+ * per visit, so the dropdowns show names ("VHS Time") rather than "Profile #5" without pressing Test connection first.
+ * Only the dropdowns are refreshed, keeping whatever is chosen in them.
+ */
+let radarrListsTried = false;
+async function loadRadarrLists() {
+  const r = (state.adminSettings || {}).radarr || {};
+  if (state.radarrMeta || radarrListsTried || !r.configured) return;
+  radarrListsTried = true;
+  try {
+    state.radarrMeta = await post('/api/admin/radarr/test', {});
+  } catch {
+    return; // can't reach Radarr: the card's own problems list says so, and Test connection is still there
+  }
+  if (state.route !== 'settings' || !$('#radarrCard')) return;
+  const fresh = document.createElement('div');
+  fresh.innerHTML = radarrCardHTML({ ...r, ...radarrChoices() });
+  for (const id of ['rProfile', 'rProfile2', 'rRoot', 'rLib']) {
+    const now = $(`#${id}`),
+      made = fresh.querySelector(`#${id}`);
+    if (now && made) now.innerHTML = made.innerHTML;
+  }
+  const info = $('#radarrInfo');
+  if (info) info.textContent = `Connected to Radarr ${state.radarrMeta.version}.`;
+  const btn = $('#radarrCard [data-act="testRadarr"]');
+  if (btn) btn.textContent = 'Test connection';
+}
+/** What's chosen in the Radarr card's dropdowns right now (kept when they're refilled). */
+function radarrChoices() {
+  const v = (id) => ($(`#${id}`) || {}).value;
+  return {
+    profileId: v('rProfile') || null,
+    fallbackProfileId: v('rProfile2') || null,
+    rootFolder: v('rRoot') || '',
+    libraryPath: v('rLib') || '',
+  };
+}
 function radarrCardHTML(r) {
   const meta = state.radarrMeta || {};
   const profiles = meta.profiles || [];
@@ -423,7 +611,7 @@ function radarrCardHTML(r) {
   return `
         <div class="card" id="radarrCard">
           <div class="row between"><h3 class="m-0">Radarr (get movies automatically)</h3><span class="badge ${r.ready ? 'good' : ''}">${r.ready ? 'On' : r.configured ? 'Off' : 'Not set up'}</span></div>
-          <p class="muted small">When a movie is picked, Radarr gets it for you. If it's already in your library, the file is copied over. If not, Radarr downloads it straight into the VHS Time folder, using the quality profile you choose here.
+          <p class="muted small">When a movie is picked, Radarr gets it for you. If it's already in your library, the file is copied over. If not, Radarr downloads it straight into the VHS Time folder, using the quality profile you choose here. A movie on your Radarr list without a file is searched with this profile too, then put back on its own.
             Then it's converted and the round opens by itself. You can always still add a file by hand, and that stops Radarr for that movie.</p>
           ${r.ready || (r.problems && r.problems.at) ? radarrProblemsHTML(r.problems && r.problems.at ? r.problems.list : null, true) : ''}
           <label class="check"><input type="checkbox" name="rEnabled" ${r.enabled ? 'checked' : ''}> Get picked movies with Radarr</label>
@@ -441,7 +629,7 @@ function radarrCardHTML(r) {
               <span class="muted small">Tried if the first finds nothing for a while.</span></div>
             <div class="field"><label for="rFallbackH">Switch to the second profile after (hours)</label><input id="rFallbackH" name="rFallbackH" type="number" min="1" max="168" value="${esc(r.fallbackAfterHours ?? 6)}"></div>
             <div class="field"><label for="rMax">Largest download allowed (GB)</label><input id="rMax" name="rMax" type="number" min="0" max="500" step="0.5" value="${esc(r.maxSizeGB ?? 16)}">
-              <span class="muted small">A bigger release is cancelled and blocked, and Radarr looks for another. 0 means no limit.</span></div>
+              <span class="muted small">Checked by the app as each club download starts: a bigger release (or a disc image) is cancelled and blocked, and Radarr looks for another. 0 means no limit.</span></div>
             <div class="field"><label for="rRoot">VHS Time folder, as Radarr sees it</label><select id="rRoot" name="rRoot"><option value="">Choose...</option>${opt(roots, r.rootFolder, (v) => v)}</select>
               <span class="muted small">Add VHS Time's media folder to Radarr as a root folder first (Settings > Media Management).</span></div>
             <div class="field"><label for="rLib">Your movie library, as Radarr sees it</label><select id="rLib" name="rLib"><option value="">None</option>${opt(roots, r.libraryPath, (v) => v)}</select>
@@ -647,6 +835,10 @@ export function readAdminForm() {
       remindHoursBefore: Number(fd.get('remindHoursBefore')),
       endEarly: fd.get('tEndEarly') === 'on',
     },
+    ...(state.adminSettings.videoAddress && state.adminSettings.videoAddress.fromEnv
+      ? {}
+      : { videoUrl: (fd.get('videoUrl') || '').trim() }),
+    storage: storageForm(fd),
     video: {
       maxMbps: Number(fd.get('maxMbps')),
       maxHeight: Number(fd.get('maxHeight')),
@@ -703,8 +895,26 @@ export function readAdminForm() {
     },
   };
 }
+function storageForm(fd) {
+  const env = ((state.adminSettings || {}).storage || {}).fromEnv || {};
+  const out = {};
+  if (!env.account) {
+    out.enabled = fd.get('r2On') === 'on';
+    out.account = (fd.get('r2Account') || '').trim();
+  }
+  if (!env.bucket) out.bucket = (fd.get('r2Bucket') || '').trim();
+  if (!env.accessKey) out.accessKey = (fd.get('r2Key') || '').trim();
+  if (!env.secret) out.secret = fd.get('r2Secret') || '';
+  return out;
+}
 export async function saveAdminSettings() {
+  const before = ((state.adminSettings || {}).videoAddress || {}).url || '';
+  const beforeStore = ((state.adminSettings || {}).storage || {}).origin || '';
   state.adminSettings = await api('/api/admin/settings', { method: 'PUT', body: readAdminForm() });
+  // a new video address or bucket: the page reloads, because the browser only lets the page reach addresses it was
+  // opened with
+  if ((state.adminSettings.videoAddress || {}).url !== before) return location.reload();
+  if ((state.adminSettings.storage || {}).origin !== beforeStore) return location.reload();
   await refresh(); // the rest of the app shows whether email is ready
 }
 export const keepDraft = () => {
@@ -712,6 +922,10 @@ export const keepDraft = () => {
   if (d.mail) state.adminSettings.mail = { ...state.adminSettings.mail, ...d.mail };
   state.adminSettings.timing = d.timing;
   state.adminSettings.video = d.video;
+  const { secret, ...sc } = d.storage;
+  state.adminSettings.storage = { ...state.adminSettings.storage, ...sc };
+  if (d.videoUrl !== undefined)
+    state.adminSettings.videoAddress = { ...state.adminSettings.videoAddress, draft: d.videoUrl };
   if (state.adminSettings.notifyEvents)
     state.adminSettings.notifyEvents = { ...state.adminSettings.notifyEvents, on: d.notifyEvents };
   const { webhook, ...dc } = d.discord;

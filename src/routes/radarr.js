@@ -17,7 +17,7 @@ module.exports = function registerRadarrRoutes(ctx) {
       if (!radarr.enabled()) throw new HttpError(400, 'Radarr is switched off. Turn it on in Settings > Radarr.');
       if (fetcher.isActive(m.id)) await fetcher.stop(m.id); // "search again" starts over cleanly
       await fetcher.start(m.id);
-      ok(res);
+      res.json({ ok: true, fetch: fetcher.view(m.id) }); // so the page can say straight away if it failed
     }),
   );
 

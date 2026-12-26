@@ -77,7 +77,7 @@ Everything Authentik-specific in one place. The step-by-step OIDC setup is in [d
 
 ### Removing someone
 
-Use **Remove** on the Members page, then in Authentik either delete the user or take them out of the club group. If you only do the first, they'll come back as a new member the next time they sign in.
+Use **Remove** on the Manage members page, then in Authentik either delete the user or take them out of the club group. If you only do the first, they'll come back as a new member the next time they sign in.
 
 ### Letting members leave
 
@@ -225,7 +225,7 @@ ALLOWED_EMAILS=friend1@gmail.com, friend2@gmail.com
 - **Admins are always allowed in**, so they don't need to be on `ALLOWED_EMAILS` too.
 - **Only verified email addresses count.** The provider must say the address is verified (`email_verified`); Google does.
 - **Anyone else sees a page that says only "This club is invite-only."** There's no way to ask for an invite, and you aren't notified. The container log notes the refused address (so you can check which one a friend used), each address at most once a day and only the last 20 addresses.
-- **Changes** take effect when you restart the container, at each person's next sign-in. Someone taken off the list is cut off within `SESSION_HOURS` (default 12); remove them in **Members** to cut them off at once.
+- **Changes** take effect when you restart the container, at each person's next sign-in. Someone taken off the list is cut off within `SESSION_HOURS` (default 12); remove them in **Manage members** to cut them off at once.
 - You can also use the lists with Authentik and the others, as an extra lock: with `ALLOWED_EMAILS` set, only those addresses (and the admins) can join, whatever the provider allows.
 
 ### Google
@@ -283,4 +283,4 @@ In Authentik, forward auth uses a second provider: a **Proxy Provider** in *Forw
 - **Admins** are whoever is in `OIDC_ADMIN_GROUP` *at their last sign-in*.
 - **Usernames** come from `preferred_username` (or the email's first part).
 - **Sessions:** the app keeps its own sign-in for `SESSION_HOURS` (default 12), then quietly re-checks with the provider. Someone whose access you remove is out within that window.
-- **Removing someone:** use **Remove** on the Members page, and take away their access in the provider too, or they'll come back as a new member at their next sign-in.
+- **Removing someone:** use **Remove** on the Manage members page, and take away their access in the provider too, or they'll come back as a new member at their next sign-in.

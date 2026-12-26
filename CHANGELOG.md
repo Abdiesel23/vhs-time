@@ -6,6 +6,75 @@ Before updating, read the **Upgrade notes** of every version since yours.
 
 ---
 
+## 1.20.0 (2026-12-16)
+
+Video storage on Cloudflare R2: movies can play from a private bucket instead of your home connection. Radarr can no longer bring in disc images or oversized files through a movie that's already on your own list. Members can see who else is in the club.
+
+### Upgrade notes
+
+- **Nothing to change** unless you want video storage. It's off until you set it up.
+- **Database:** a new table, `stored_videos`, and a new column on `fetches` (`restore`) are added on start. Nothing else changes.
+- **Radarr:** movies already on your Radarr list without a file are now searched with the club's profile, then put back on their own. See Changed.
+- **Optional:** `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in `.env` (or the new Unraid template fields) set it up instead of Settings.
+
+### Added
+
+- **Video storage** (Settings > Video storage, or the `R2_` settings in `.env`). The app copies this round's and last round's movie to a private Cloudflare R2 bucket, and members' players download from there. Your home connection uploads each movie once instead of once per viewer, and the video stays off Cloudflare's proxy. R2 doesn't charge for downloads; storage is free up to 10 GB a month, then about 2 cents per GB.
+  - **Uploads by itself:** once a movie is picked and prepared, its video goes up (the quality levels too), in parts that are each tried three times. Settings shows how far each one has got and the space used. A failed upload is tried again every 10 minutes, or straight away with **Try uploading again**.
+  - **Private links:** the Watch page gets a link to the movie in the bucket, good for 6 hours, made only for signed-in members. The bucket itself stays private, and the playlists for the quality levels stay behind the sign-in.
+  - **TVs too:** cast links still come to your server, which checks them as before and then sends the TV on to the bucket.
+  - **Falls back:** until a movie is uploaded, or if the bucket doesn't answer, the player uses the direct video address, then the club's own address, carrying on from the same moment.
+  - **Kept in step:** the movie from two rounds back is deleted from the bucket when a round ends, a movie prepared again is uploaded again (and its old copy deleted), and switching storage off empties the app's folder in the bucket.
+  - **A check in Settings:** puts a small file in the bucket and reads it back, then reads it from your browser, which checks the bucket's CORS policy.
+  - **Streams page:** viewers playing from storage show as "from storage, estimated", worked out from where they are in the movie, since their video doesn't pass through your server. They aren't counted in Live bandwidth or Sent.
+  - The secret is stored encrypted, like the app's other passwords. The app talks to R2 itself, with no extra packages.
+  - Setup, step by step (bucket, CORS policy, API token): docs/video-storage.md.
+
+- **Who's in the club, for everyone: a new Members tab.** It lists every member, who's online, the genres they've voted for (**Voted for**, most voted first; a vote still open isn't shown) and their average rating, plus the club's average and its toughest critic and most generous member. Tapping a name opens a small card with how many reviews they've written and a link to their reviews. No emails or anything else from sign-in are shown. No spoilers: this round's movie stays out of averages until you've rated it, and someone's reviews show only for movies you've rated yourself.
+
+### Changed
+
+- **Radarr: a movie already on your own Radarr list without a file is searched with the club's quality profile.** Before, it was searched with its own profile (say *Any*), which could bring in a disc image or a 50 GB remux. Now it's switched to the VHS Time profile (and monitored) for the club's download, then put back on its own profile and monitoring once the file is copied over, or if the download fails or is stopped. The round page says which profile it goes back to, and a restart midway doesn't lose it. If you stop it, Radarr carries on as it would for your library.
+- **Radarr: the size limit and a new disc-image check cover every club download.** A release over **Largest download allowed**, or a disc image (Radarr's BR-DISK quality, or a name with ISO, BDMV, COMPLETE.BLURAY and the like), is cancelled and blocked as it starts, and Radarr searches for another. Before, the size limit only covered downloads into the VHS Time folder. The setting doesn't change anything in Radarr: the app watches Radarr's queue.
+- **Settings > Radarr:** the quality profile and folder lists load by themselves, so they show names ("VHS Time") instead of "Profile #5" without pressing Test connection first.
+
+- **"Missed last round's movie?" became "From last round"**, because it read as though you had missed it. It now fits each member: **Watch** if you haven't started it, **Rate it** if you've watched without rating, and **Watch again** with your rating once you've rated it.
+
+- **Tabs:** "Current round" is now **Round** everywhere. The admins' Members page is now **Manage members** (**Manage** in the top bar), since the new **Members** tab is for everyone.
+
+- **Reviews tab:** the club's average moved from the top of the page to the new Members tab.
+
+### Fixed
+
+- **A clear reason when a file can't be attached**, instead of "Choose a video file from the media folder" for everything: a disc image (`.iso`, `.img`), a file type the app can't use, a shortcut that leads outside the media and library folders, or a file that isn't there. When Radarr's file is a disc image, the round page says what to do in Radarr.
+- **Try again on a Radarr download** said "Radarr is on it" even when it failed straight away. It now shows why it failed.
+- **"Radarr needs attention" emails after a short restart.** A nightly backup or container update that restarts Radarr for a few minutes sent an email every morning. Now a problem has to last 3 health checks in a row (about 15 minutes) before admins are emailed or notified. Settings > Radarr still shows it straight away. Can't reach Radarr counts as one problem whatever the reason given, so a refused connection that becomes a timeout doesn't start the count over.
+
+---
+
+## 1.19.0 (2026-12-16)
+
+A direct video address: the video can come straight from your server, around Cloudflare, while the pages stay on Cloudflare.
+
+### Upgrade notes
+
+- **Nothing to change** unless you want the new address. It's off until you set one.
+- **Database:** a new table, `video_passes`, is added on start. Nothing else changes.
+- **Optional:** `VIDEO_URL` in `.env` (or the new Unraid template field) sets the address instead of Settings.
+
+### Added
+
+- **Direct video address** (Settings > Direct video address, or `VIDEO_URL`). Cloudflare's terms don't allow video through its proxy on plans below Enterprise. With a second address that points straight at your server (its DNS record "DNS only"), the video goes there, and the pages, sign-in and chat stay on Cloudflare.
+  - **Private links:** the Watch page gets a link for the movie that works for that member only, for 12 hours at most, and only while they're signed in: signing out, or being removed from the club, ends it at once. It's stored only as a hash. A link used from more than four places has been passed on, and switches itself off.
+  - **Nothing else there:** the address answers video and TV links only. Every other page there is "not found", so the club is never reachable around its own front door.
+  - **TVs too:** cast links point at the address as well.
+  - **Falls back:** if the address can't be reached, or a link runs out mid-movie, the player gets a fresh link, then falls back to the club's own address, carrying on from the same moment.
+  - **A check in Settings:** the card checks the address from your browser and says whether it works, still goes through Cloudflare, or has a sign-in page in the way.
+  - **Streams page:** unchanged. The video still passes through the app, so it's counted per member as before.
+  - Setup, step by step (DNS, Nginx Proxy Manager, the app): docs/reverse-proxy.md, "Direct video address".
+
+---
+
 ## 1.18.3 (2026-12-14)
 
 Two small Library fixes, and new screenshots.

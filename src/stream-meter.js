@@ -79,6 +79,38 @@ function meterResponse(req, res, info) {
     return end.call(this, chunk, ...rest);
   };
 }
+/**
+ * A viewer playing from video storage (R2): the video never passes through the server, so there's nothing to count.
+ * Their player's position reports (every 15 seconds) stand in: the time watched since the last report, at the
+ * quality's average rate, is spread over those seconds. It's an estimate, and it isn't part of what this server sent.
+ * info: as meterResponse, plus bytesPerSec; secs: seconds watched since the last report (the caller caps it).
+ */
+function meterEstimate(req, info, secs) {
+  const key = `${info.userId}:${info.movieId}:${networkTag(req)}:${info.device}:storage`;
+  let s = meter.streams.get(key);
+  if (!s) {
+    s = {
+      key,
+      ...info,
+      since: Date.now(),
+      last: Date.now(),
+      bytes: 0,
+      buckets: new Map(),
+      series: [],
+      estimated: true,
+    };
+    delete s.bytesPerSec;
+    meter.streams.set(key, s);
+  }
+  s.quality = info.quality || s.quality;
+  const n = Math.max(0, Math.min(60, Math.round(secs)));
+  if (!n || !(info.bytesPerSec > 0)) return s;
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (let t = nowSec - n; t < nowSec; t++) s.buckets.set(t, (s.buckets.get(t) || 0) + info.bytesPerSec);
+  s.bytes += Math.round(info.bytesPerSec * n);
+  s.last = Date.now();
+  return s;
+}
 /** Average bits per second over the last `secs` seconds. */
 function rateOf(s, secs = 10) {
   const now = Math.floor(Date.now() / 1000);
@@ -97,7 +129,7 @@ setInterval(() => {
       continue;
     } // gone for 15 minutes: forget it
     const bps = rateOf(s);
-    total += bps;
+    if (!s.estimated) total += bps; // the total is what this server sent; storage viewers download from R2
     s.series.push([t, Math.round(bps)]);
     if (s.series.length > STREAM_POINTS) s.series.shift();
   }
@@ -106,4 +138,4 @@ setInterval(() => {
   if (total > meter.peak.bps) meter.peak = { bps: Math.round(total), at: new Date(t).toISOString() };
 }, SAMPLE_MS).unref();
 
-module.exports = { meter, SAMPLE_MS, deviceOf, meterResponse, rateOf };
+module.exports = { meter, SAMPLE_MS, deviceOf, meterEstimate, meterResponse, rateOf };

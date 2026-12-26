@@ -51,15 +51,28 @@ function onlineLine() {
   const names = state.S.members.filter((m) => m.online && m.id !== state.me.id).map((m) => m.username);
   return names.length ? `<span class="badge good">● ${esc(names.join(', '))} online now</span>` : '';
 }
-// a small reminder that last round's movie can still be watched
+// A small reminder that last round's movie can still be watched. It says what fits you: not started, watched but not
+// rated (a nudge to rate it), or rated (watch it again).
 function previousCalloutHTML() {
   const p = state.S.previous;
   if (!p || !p.movie || p.movie.prep.status !== 'ready') return '';
+  const left = availabilityText(p); // "Available for 5 more days"
+  const upFor = left
+    ? left
+        .replace(/^Available to watch/, 'up')
+        .replace(/^Available/, 'up')
+        .replace(/^Last/, 'last')
+    : 'still up to watch';
+  const [line, button] = p.myReview
+    ? [`You gave it ${p.myReview.rating}★ · ${upFor}`, 'Watch again']
+    : p.started
+      ? ['You watched it. What did you think?', 'Rate it']
+      : [`Haven't seen it yet? ${upFor.charAt(0).toUpperCase()}${upFor.slice(1)}`, 'Watch'];
   return `<div class="card prev-callout">
       ${thumbHTML(p.movie)}
-      <div class="grow"><div class="muted small">Missed last round's movie?</div><b>${esc(p.movie.title)}</b> <span class="muted">${p.movie.year || ''}</span>
-        <div class="muted small">${esc(availabilityText(p) || 'Still up to watch')}</div></div>
-      <a class="btn sm" href="#/watch/${p.weekId}">Watch</a>
+      <div class="grow"><div class="muted small">From last round</div><b>${esc(p.movie.title)}</b> <span class="muted">${p.movie.year || ''}</span>
+        <div class="muted small">${esc(line)}</div></div>
+      <a class="btn sm" href="#/watch/${p.weekId}">${button}</a>
     </div>`;
 }
 export function renderHome() {

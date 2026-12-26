@@ -244,6 +244,7 @@ function createRadarr({ settings, fetchImpl = (...a) => fetch(...a), env = proce
     command: (id) => call('GET', `/command/${id}`),
     history: async (movieId) => (await call('GET', '/history/movie', { query: { movieId } })) || [],
     rootFolders: async () => (await call('GET', '/rootfolder')) || [],
+    profiles: async () => (await call('GET', '/qualityprofile')) || [],
     systemHealth: async () => (await call('GET', '/health')) || [],
     // Radarr only asks SABnzbd/NZBGet for progress about once a minute on its own; this makes it ask now
     refreshDownloads: () => call('POST', '/command', { body: { name: 'RefreshMonitoredDownloads' } }),
@@ -317,4 +318,32 @@ async function radarrHealth(radarr, { libraryMounted, mediaWritable } = {}) {
   return problems;
 }
 
-module.exports = { createRadarr, radarrHealth, RadarrError, RADARR_DEFAULTS: DEFAULTS };
+/**
+ * Decides which of Radarr's problems are worth telling the admins about. A problem has to show up on `after` checks in
+ * a row (3 checks, 5 minutes apart: about 15 minutes), so a short blip, like a nightly backup or update restarting
+ * Radarr, never sends an email. Then the same problem isn't told again for `quietHours`.
+ * "Can't reach Radarr" counts as one problem whatever the reason given (refused, timed out...), since that can change
+ * from one check to the next while Radarr is down.
+ */
+function createAlertGate({ after = 3, quietHours = 12 } = {}) {
+  const streak = new Map(); // problem -> checks in a row it's been there
+  const told = new Map(); // problem -> when the admins were last told
+  const keyOf = (text) => (/^Can't reach Radarr\b/.test(text) ? "Can't reach Radarr" : text);
+  return {
+    /** Takes this check's problems; returns the ones to tell the admins about now. */
+    check(list, now = Date.now()) {
+      const seen = new Set(list.filter((p) => p.level === 'error').map((p) => keyOf(p.text)));
+      for (const k of [...streak.keys()]) if (!seen.has(k)) streak.delete(k); // gone: the count starts over
+      for (const k of seen) streak.set(k, (streak.get(k) || 0) + 1);
+      return list.filter((p) => {
+        const k = keyOf(p.text);
+        if (p.level !== 'error' || streak.get(k) !== after || (told.has(k) && now - told.get(k) <= quietHours * 3600e3))
+          return false;
+        told.set(k, now);
+        return true;
+      });
+    },
+  };
+}
+
+module.exports = { createRadarr, createAlertGate, radarrHealth, RadarrError, RADARR_DEFAULTS: DEFAULTS };

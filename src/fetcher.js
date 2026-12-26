@@ -2,11 +2,13 @@
 // Gets a picked movie's file through Radarr, then hands it to the app like a file an admin attached by hand.
 //
 //   1. Radarr already has the file in the main library   -> copy it from the read-only library mount into the media folder
-//   2. Radarr knows the movie but has no file yet        -> ask it to search; once it lands in the library, copy it (1)
+//   2. Radarr knows the movie but has no file yet        -> switch it to the club's quality profile for now and search;
+//                                                           once it lands in the library, copy it (1), and put the
+//                                                           movie's own profile back
 //   3. Radarr has never heard of it                      -> add it with the club's quality profile and the VHS Time folder as
 //                                                           its root folder; Radarr downloads and imports it straight there
 //
-// While a download is waiting: big releases are cancelled (size limit), the search is repeated now and then, the movie can
+// While a download is waiting: big releases and disc images are cancelled, the search is repeated now and then, the movie can
 // move to a second quality profile, and the admins get an email if nothing turns up. Everything is optional and stoppable,
 // and adding a file by hand always still works.
 
@@ -20,6 +22,15 @@ const SUB_EXT = new Set(['.srt', '.vtt']);
 const HOUR = 3600e3;
 const SPARE_BYTES = 2e9; // left free on the media folder's disk after a library copy
 const gb = (n) => (n / 1e9).toFixed(1);
+// Disc images (a Blu-ray or DVD copied as a whole disc) can't be played or converted: they're turned away
+const DISC_NAME =
+  /(^|[^a-z0-9])(iso|img|bdmv|video_ts|bd25|bd50|bd66|bd100|dvd5|dvd9|complete[ ._-]*(uhd[ ._-]*)?blu-?ray)([^a-z0-9]|$)/i;
+/** Is this download in Radarr's queue a disc image? By Radarr's own quality (BR-DISK), or by its name. */
+const discRelease = (item) =>
+  /^br-?disk$/i.test(String((item.quality && item.quality.quality && item.quality.quality.name) || '')) ||
+  DISC_NAME.test(String(item.title || ''));
+/** Is this file (as Radarr names it) part of a disc image? An .iso/.img, or a file inside a disc's BDMV or VIDEO_TS folder. */
+const discFile = (p) => /\.(iso|img)$/i.test(String(p)) || /[\\/](bdmv|video_ts)[\\/]/i.test(String(p));
 /** Free space on the disk holding this folder, or Infinity if it can't be told. */
 function freeBytes(dir) {
   try {
@@ -66,15 +77,16 @@ function createFetcher({
         started_at: iso(),
         stage_at: iso(),
         searched_at: null,
+        restore: null,
       }),
       ...fields,
       updated_at: iso(),
     };
     db.prepare(
-      `INSERT INTO fetches(movie_id, status, radarr_id, owned, stage, progress, size, release, note, error, alerted, started_at, stage_at, searched_at, updated_at)
-      VALUES (@movie_id, @status, @radarr_id, @owned, @stage, @progress, @size, @release, @note, @error, @alerted, @started_at, @stage_at, @searched_at, @updated_at)
+      `INSERT INTO fetches(movie_id, status, radarr_id, owned, stage, progress, size, release, note, error, alerted, started_at, stage_at, searched_at, updated_at, restore)
+      VALUES (@movie_id, @status, @radarr_id, @owned, @stage, @progress, @size, @release, @note, @error, @alerted, @started_at, @stage_at, @searched_at, @updated_at, @restore)
       ON CONFLICT(movie_id) DO UPDATE SET status=@status, radarr_id=@radarr_id, owned=@owned, stage=@stage, progress=@progress, size=@size, release=@release,
-        note=@note, error=@error, alerted=@alerted, started_at=@started_at, stage_at=@stage_at, searched_at=@searched_at, updated_at=@updated_at`,
+        note=@note, error=@error, alerted=@alerted, started_at=@started_at, stage_at=@stage_at, searched_at=@searched_at, updated_at=@updated_at, restore=@restore`,
     ).run(
       Object.fromEntries(
         [
@@ -92,6 +104,7 @@ function createFetcher({
           'stage_at',
           'searched_at',
           'updated_at',
+          'restore',
         ]
           .map((k) => [k, next[k] ?? null])
           .concat([['movie_id', movieId]]),
@@ -135,7 +148,45 @@ function createFetcher({
     put(movieId, { status: 'failed', error: String(error).slice(0, 300), note: '' });
     log.warn(`Radarr: ${error}`);
     onChange();
+    restoreProfile(movieId).catch(() => {}); // a movie from your own list goes back to its own profile
   }
+
+  /**
+   * A movie from your own Radarr list (outside the VHS Time folder) was switched to the club's profile for the club's
+   * download: once that's over (copied, failed or stopped), it goes back to its own profile and monitoring. Kept in the
+   * database until it's done, so a restart midway doesn't lose it (tick() tries again).
+   */
+  async function restoreProfile(movieId) {
+    const f = row(movieId);
+    if (!f || !f.restore) return;
+    let was = null;
+    try {
+      was = JSON.parse(f.restore);
+    } catch {
+      /* unreadable: nothing to put back */
+    }
+    const clear = () => db.prepare('UPDATE fetches SET restore = NULL WHERE movie_id = ?').run(movieId);
+    if (!was || !f.radarr_id) return clear();
+    try {
+      const rm = await radarr.movie(f.radarr_id);
+      await radarr.update({ ...rm, qualityProfileId: was.profileId, monitored: !!was.monitored });
+      clear();
+      log.log(`Radarr: "${rm.title}" is back on its own quality profile.`);
+    } catch (e) {
+      if (e.status === 404) return clear(); // removed from Radarr meanwhile: nothing to put back
+      log.warn(
+        `Radarr: could not put "${getMovie(movieId)?.title || movieId}" back on its own profile yet: ${e.message}`,
+      );
+    }
+  }
+  const profileName = async (id) => {
+    try {
+      const p = (await radarr.profiles()).find((x) => x.id === id);
+      return p ? p.name : `profile #${id}`;
+    } catch {
+      return `profile #${id}`;
+    }
+  };
 
   /** Movies picked through OMDb only have an IMDb id. Radarr can translate it; remember the answer on the movie. */
   async function tmdbFromImdb(m) {
@@ -160,6 +211,7 @@ function createFetcher({
     const cur = row(movieId);
     if (cur && ACTIVE.includes(cur.status)) return cur;
     const c = radarr.config();
+    await restoreProfile(movieId); // anything left from an earlier try goes back first
     db.prepare('DELETE FROM fetches WHERE movie_id = ?').run(movieId);
     put(movieId, { status: 'checking', note: 'Checking Radarr...' });
     onChange();
@@ -172,16 +224,28 @@ function createFetcher({
       }
       if (rm) {
         const owned = under(rm.path, c.rootFolder); // left over from an earlier club download
-        if (owned) {
-          if (rm.qualityProfileId !== c.profileId || !rm.monitored)
-            await radarr.update({ ...rm, qualityProfileId: c.profileId, monitored: true });
-        }
-        put(movieId, { status: 'searching', radarr_id: rm.id, owned: owned ? 1 : 0, searched_at: iso(), note: '' });
+        // On your own list (outside the VHS Time folder): it's searched with the club's profile too, so a profile like
+        // "Any" can't bring in a disc image or a 50 GB remux. Its own profile is noted and put back afterwards.
+        const switching = rm.qualityProfileId !== c.profileId || !rm.monitored;
+        const restore =
+          !owned && switching ? JSON.stringify({ profileId: rm.qualityProfileId, monitored: !!rm.monitored }) : null;
+        const own = restore ? await profileName(rm.qualityProfileId) : '';
+        if (switching) await radarr.update({ ...rm, qualityProfileId: c.profileId, monitored: true });
+        put(movieId, {
+          status: 'searching',
+          radarr_id: rm.id,
+          owned: owned ? 1 : 0,
+          searched_at: iso(),
+          note: '',
+          restore,
+        });
         await searchNow(movieId, rm.id);
         put(movieId, {
           note: owned
             ? 'Searching Usenet...'
-            : 'Already on your Radarr list without a file: searching with its own profile. It will be copied over once Radarr has it.',
+            : restore
+              ? `Already on your Radarr list without a file: searching with the club's profile for now (it goes back to "${own}" afterwards). It will be copied over once Radarr has it.`
+              : "Already on your Radarr list without a file: searching with the club's profile. It will be copied over once Radarr has it.",
         });
         onChange();
         return row(movieId);
@@ -228,6 +292,11 @@ function createFetcher({
     const c = radarr.config();
     const file = rm.movieFile && rm.movieFile.path ? rm.movieFile.path : null;
     if (!file) return fail(movieId, 'Radarr says it has the file but did not say where it is');
+    if (discFile(file))
+      return fail(
+        movieId,
+        `Radarr's file for "${rm.title}" is a disc image (${path.basename(file)}), which can't be played. In Radarr, open the movie: delete that file (Files tab) and mark its download as failed (History tab) so it isn't grabbed again, then press Try again.`,
+      );
     if (owned) {
       const abs = toLocal(file, c.rootFolder, mediaDir);
       if (!abs || !isFile(abs))
@@ -379,8 +448,12 @@ function createFetcher({
     const q = (await radarr.queue(f.radarr_id)) || [];
     const item = q[0];
     if (item) {
+      // Every club download (into the VHS Time folder, or one of your own list's movies) is checked as it starts:
+      // too big, or a disc image, and it's cancelled and blocked, so Radarr picks a different release.
       const cap = Number(c.maxSizeGB) || 0;
-      if (f.owned && cap > 0 && item.size > cap * 1e9) {
+      const tooBig = cap > 0 && item.size > cap * 1e9;
+      const disc = discRelease(item);
+      if (tooBig || disc) {
         await radarr.dropFromQueue(item.id, true); // block that release so Radarr picks a different one
         await searchNow(f.movie_id, f.radarr_id);
         put(f.movie_id, {
@@ -389,9 +462,15 @@ function createFetcher({
           release: '',
           progress: 0,
           size: null,
-          note: `Skipped "${item.title}" (${(item.size / 1e9).toFixed(1)} GB is over the ${cap} GB limit). Searching for a smaller one...`,
+          note: disc
+            ? `Skipped "${item.title}": it's a disc image, which can't be played. Searching for a different release...`
+            : `Skipped "${item.title}" (${gb(item.size)} GB is over the ${cap} GB limit). Searching for a smaller one...`,
         });
-        log.log(`Radarr: cancelled a ${(item.size / 1e9).toFixed(1)} GB release for "${rm.title}" (limit ${cap} GB).`);
+        log.log(
+          disc
+            ? `Radarr: cancelled a disc image release for "${rm.title}".`
+            : `Radarr: cancelled a ${gb(item.size)} GB release for "${rm.title}" (limit ${cap} GB).`,
+        );
         return onChange();
       }
       const progress = item.size ? Math.max(0, Math.min(1, 1 - (item.sizeleft || 0) / item.size)) : 0;
@@ -426,7 +505,12 @@ function createFetcher({
     // nothing downloading yet
     const t = now();
     if (f.status !== 'searching') put(f.movie_id, { status: 'searching', progress: 0, size: null, release: '' });
-    if (f.owned && f.stage === 1 && c.fallbackProfileId && t - Date.parse(f.stage_at) >= c.fallbackAfterHours * HOUR) {
+    if (
+      (f.owned || f.restore) &&
+      f.stage === 1 &&
+      c.fallbackProfileId &&
+      t - Date.parse(f.stage_at) >= c.fallbackAfterHours * HOUR
+    ) {
       await radarr.update({ ...rm, qualityProfileId: c.fallbackProfileId });
       await searchNow(f.movie_id, f.radarr_id);
       put(f.movie_id, {
@@ -501,6 +585,9 @@ function createFetcher({
   /** Runs every minute. */
   async function tick() {
     if (!radarr.enabled()) return;
+    // movies from your own list whose club download is over, still to be put back on their own profile
+    for (const f of db.prepare('SELECT * FROM fetches WHERE restore IS NOT NULL').all())
+      if (!ACTIVE.includes(f.status)) await restoreProfile(f.movie_id);
     const rows = db.prepare("SELECT * FROM fetches WHERE status IN ('searching','downloading','importing')").all();
     // while something is downloading, have Radarr fetch fresh numbers from the downloader each round, so the bar keeps up
     if (rows.some((f) => f.status !== 'searching') && now() - lastRefresh >= 14e3) {
@@ -545,6 +632,8 @@ function createFetcher({
         if (e.status !== 404) log.warn(`Radarr: could not cancel the download: ${e.message}`);
       }
     }
+    // one of your own list's movies: Radarr may finish the download for your library as usual; only its profile goes back
+    if (f && f.restore) await restoreProfile(movieId);
     if (forget) db.prepare('DELETE FROM fetches WHERE movie_id = ?').run(movieId);
     else if (f && ACTIVE.includes(f.status)) put(movieId, { status: 'stopped', note: '', progress: 0 });
     onChange();

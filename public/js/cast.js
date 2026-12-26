@@ -339,10 +339,13 @@ function airplayUndo(p, m) {
     { once: true },
   );
 }
-/** Checks, from this browser, that /cast/ links reach the app without the Authentik login in between. */
+/**
+ * Checks, from this browser, that /cast/ links reach the app without the Authentik login in between (on the direct
+ * video address when there is one: TVs are sent there then).
+ */
 export async function castRouteOk() {
   try {
-    const res = await fetch(`/cast/${'0'.repeat(43)}/master.m3u8`, {
+    const res = await fetch(`${(state.S && state.S.videoUrl) || ''}/cast/${'0'.repeat(43)}/master.m3u8`, {
       credentials: 'omit',
       redirect: 'manual',
       cache: 'no-store',

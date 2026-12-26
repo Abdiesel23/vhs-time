@@ -14,7 +14,9 @@ const ann = named(addUser('Ann', { admin: true }), 'Ann');
 const bo = named(addUser('Bo'), 'Bo');
 const cy = named(addUser('Cy'), 'Cy');
 const di = named(addUser('Di'), 'Di');
-db.prepare("UPDATE users SET away = 1, away_until = '2026-12-20T05:00:00.000Z' WHERE id = ?").run(di.id);
+// a break that ends in a month (a fixed date would end the break, and fail this test, once it had passed)
+const BREAK_ENDS = new Date(Date.now() + 30 * 864e5).toISOString();
+db.prepare('UPDATE users SET away = 1, away_until = ? WHERE id = ?').run(BREAK_ENDS, di.id);
 
 const movie = (tmdb, title) =>
   Number(
@@ -92,7 +94,7 @@ test('the Streams page: 30 days, the busiest minute, and this round', async () =
     {
       username: 'Di',
       away: true,
-      awayUntil: '2026-12-20T05:00:00.000Z',
+      awayUntil: BREAK_ENDS,
     },
   );
   assert.deepEqual(r.totals, { members: 4, streamed: 2, watchingNow: 2, bytes: 6e6 });

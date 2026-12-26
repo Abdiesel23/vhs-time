@@ -29,7 +29,7 @@ export function renderMembers() {
     )
     .join('');
   view.innerHTML = `
-      <div class="row between items-center members-head"><h2>Members</h2><div class="row gap-2"><button type="button" data-act="pushMembers">🔔 Notify members</button><button type="button" data-act="emailMembers">✉ Email members</button></div></div>
+      <div class="row between items-center members-head"><h2>Manage members</h2><div class="row gap-2"><button type="button" data-act="pushMembers">🔔 Notify members</button><button type="button" data-act="emailMembers">✉ Email members</button></div></div>
       <p class="muted mb-2">The order is the pick rotation: whoever is first, and switched on, picks next.</p>
       <details class="how mb-3"><summary>How this works</summary>
         <p class="muted small">Everyone appears here the first time they sign in with ${provider}, at the back of the line. Picking sends you to the back of the line; skipping keeps your place for next time. Members who are switched off don't pick, but can still watch, vote and review.</p>

@@ -1,6 +1,6 @@
 // Adaptive streaming with hls.js: quality levels (Auto, 1080p, 720p, 480p) and the quality menu.
 import { state } from './state.js';
-import { $, esc } from './helpers.js';
+import { $, esc, post } from './helpers.js';
 import { isIOS } from './install.js';
 
 export const GEAR_ICON =
@@ -35,14 +35,146 @@ function loadHlsLib() {
   }
   return hlsLoading;
 }
+// ── where the video comes from ──
+// Normally the club's own address (/stream/, /hls/). Two other places can take over, tried in this order:
+//  - video storage (Settings > Video storage): the movie's copy on Cloudflare R2, opened with private links (6 hours)
+//  - the direct video address (Settings > Video address): this server, around Cloudflare, with a pass for the movie
+//    (12 hours, and only while signed in)
+// If one doesn't play, the player moves on to the next, from the same moment, so the movie still plays.
+const wheres = new Map(); // movie id -> { r: the server's answer, until }
+async function whereFrom(m, fresh) {
+  const had = wheres.get(m.id);
+  if (!fresh && had && had.until > Date.now() + 60e3) return had.r;
+  const r = await post(`/api/video/${m.id}/pass`);
+  const until = Math.min(
+    ...[r && r.expiresAt, r && r.storage && r.storage.expiresAt].filter(Boolean).map((t) => Date.parse(t)),
+    Date.now() + 3600e3,
+  );
+  wheres.set(m.id, { r: r || {}, until });
+  return r || {};
+}
+const fromStorage = (m, st) =>
+  st && st.single && (!m.hls || st.master)
+    ? {
+        kind: 'storage',
+        base: null,
+        single: st.single,
+        master: st.master,
+        level: (l) => `/storage/${m.id}/v${l}.m3u8`,
+      }
+    : null;
+const sourcesFor = (m, base) =>
+  base
+    ? {
+        kind: 'direct',
+        base,
+        single: `${base}/video.mp4`,
+        master: `${base}/master.m3u8`,
+        level: (l) => `${base}/v${l}.m3u8`,
+      }
+    : {
+        kind: 'club',
+        base: null,
+        single: `/stream/${m.id}`,
+        master: m.hls ? m.hls.url : null,
+        level: (l) => `/hls/${m.id}/v${l}.m3u8`,
+      };
+/** The first place to try: storage, then the direct address, then the club's own address. */
+const firstOf = (m, r) => fromStorage(m, r.storage) || sourcesFor(m, r.base || null);
+/** For the Streams page: playing from storage, and at which quality (the server estimates what that downloads). */
+export function playingFrom(p) {
+  if (!p || !p.src || p.src.kind !== 'storage' || !p.vid || p.vid.paused) return null;
+  let level = null;
+  if (p.hls && p.q && p.q.current >= 0 && p.q.levels[p.q.current]) level = `${p.q.levels[p.q.current].label}p`;
+  else if (p.q && p.q.native && p.vid.videoHeight)
+    level = `${labelOf({ height: p.vid.videoHeight, width: p.vid.videoWidth })}p`;
+  return { via: 'storage', level, duration: Math.round(p.vid.duration) || 0 };
+}
+const placeOf = (p) => ({ at: p.vid.currentTime || 0, wasPaused: p.vid.paused });
+/** Switches the source and carries on from the same moment, playing or paused as it was, without telling the group. */
+function keepPlace(p, change, was = placeOf(p)) {
+  const vid = p.vid,
+    { at, wasPaused } = was;
+  p.remoteGuard = Date.now() + 5000;
+  change();
+  if (at > 0.5 || !wasPaused)
+    vid.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (state.party !== p) return;
+        p.remoteGuard = Date.now() + 3000;
+        if (at > 0.5) vid.currentTime = at;
+        if (!wasPaused) {
+          p.expect.play = true;
+          vid.play().catch(() => {
+            p.expect.play = false;
+          });
+        }
+      },
+      { once: true },
+    );
+}
+/** Starts the video from the first place that has it (see above). */
+export function attachVideo(p, m) {
+  if (!p || m.prep.status !== 'ready') return;
+  if (!state.S.videoUrl && !state.S.videoStorage) return startVideo(p, m, sourcesFor(m, null));
+  whereFrom(m)
+    .then((r) => state.party === p && startVideo(p, m, firstOf(m, r)))
+    .catch(() => state.party === p && startVideo(p, m, sourcesFor(m, null)));
+}
+/**
+ * Storage or the direct address stopped answering mid-movie (a link ran out, or it went down): fresh links first, then
+ * the next place along (storage, the direct address, the club's own address). Once each, so a real problem doesn't loop.
+ */
+function directTrouble(p, m) {
+  if (state.party !== p || !p.src || p.src.kind === 'club') return;
+  // playing a moment ago counts as playing: the player (and the watch party) pause it over the error before this runs
+  const was = { ...placeOf(p), wasPaused: p.vid.paused && !(Date.now() - (p.playedAt || 0) < 3000) };
+  const kind = p.src.kind;
+  const go = (src) => state.party === p && keepPlace(p, () => restart(p, m, src), was);
+  p.renewed = p.renewed || {};
+  if (!p.renewed[kind]) {
+    p.renewed[kind] = true;
+    whereFrom(m, true)
+      .then((r) =>
+        go(kind === 'storage' ? fromStorage(m, r.storage) || sourcesFor(m, r.base) : sourcesFor(m, r.base || null)),
+      )
+      .catch(() => go(sourcesFor(m, null)));
+  } else if (kind === 'storage') {
+    const had = wheres.get(m.id);
+    go(sourcesFor(m, (had && had.r.base) || null));
+  } else go(sourcesFor(m, null));
+}
+function restart(p, m, src) {
+  destroyHls(p);
+  p.q = null;
+  p.vid.removeAttribute('src');
+  p.vid.load();
+  startVideo(p, m, src);
+}
 /**
  * Starts the video. With quality levels, Auto starts at the top level (1080p) unless this device was slow last time, and
  * steps down within a few seconds if the first chunks arrive too slowly; it only steps back up once the connection has
  * stayed good. Anything goes wrong with the levels: it plays the single prepared file instead, as before.
  */
-export function attachVideo(p, m) {
-  if (!p || m.prep.status !== 'ready' || !m.hls) return;
+function startVideo(p, m, src) {
   const vid = p.vid;
+  p.src = src;
+  // From the video address or storage, the video is fetched the way a page fetches data (CORS), which both allow for the
+  // club's pages only: some players (Chrome's own HLS) won't open another address's playlists or video otherwise.
+  if (src.kind !== 'club') vid.crossOrigin = 'anonymous';
+  else vid.removeAttribute('crossorigin');
+  if (src.kind !== 'club' && !p.directWatch) {
+    p.directWatch = true; // a plain video's errors (the adaptive player handles its own, below)
+    vid.addEventListener('error', () => !p.hls && p.src && p.src.kind !== 'club' && directTrouble(p, m));
+    vid.addEventListener('timeupdate', () => {
+      if (!vid.paused) p.playedAt = Date.now();
+    });
+  }
+  if (!m.hls) {
+    if (vid.getAttribute('src') !== src.single) vid.src = src.single;
+    return;
+  }
   // The single prepared file instead (also when the quality levels give up mid-movie): carry on from the same moment,
   // playing or paused as it was, without telling the group it paused or jumped (like switching quality on an iPhone).
   const single = () => {
@@ -52,7 +184,7 @@ export function attachVideo(p, m) {
     destroyHls(p);
     p.q = null;
     p.remoteGuard = Date.now() + 5000;
-    vid.src = `/stream/${m.id}`;
+    vid.src = src.single;
     if (at > 0.5 || !wasPaused)
       vid.addEventListener(
         'loadedmetadata',
@@ -77,12 +209,12 @@ export function attachVideo(p, m) {
     // a fixed quality = that level's own playlist; Auto = the master playlist (Apple's player then picks)
     p.q = {
       native: true,
-      levels: m.hls.levels.map((label) => ({ label, url: `/hls/${m.id}/v${label}.m3u8` })),
-      master: m.hls.url,
+      levels: m.hls.levels.map((label) => ({ label, url: src.level(label) })),
+      master: src.master,
     };
     const pref = prefGet(Q_KEY) || 'auto';
     const fixed = p.q.levels.find((l) => String(l.label) === pref);
-    vid.src = fixed ? fixed.url : m.hls.url;
+    vid.src = fixed ? fixed.url : src.master;
     vid.addEventListener('resize', () => drawQuality(p)); // the picture size tells which level Auto is on
     drawQuality(p);
     return;
@@ -93,7 +225,7 @@ export function attachVideo(p, m) {
       if (!Hls.isSupported()) {
         // older iPhones: the phone's own player does Auto by itself (no menu there)
         if (vid.canPlayType('application/vnd.apple.mpegurl')) {
-          vid.src = m.hls.url;
+          vid.src = src.master;
           return;
         }
         return single();
@@ -134,12 +266,12 @@ export function attachVideo(p, m) {
       });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return;
-        if (++fatal > 3) return single();
+        if (++fatal > 3) return src.kind !== 'club' ? directTrouble(p, m) : single();
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
         else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
         else single();
       });
-      hls.loadSource(m.hls.url);
+      hls.loadSource(src.master);
       hls.attachMedia(vid);
     })
     .catch(() => single());

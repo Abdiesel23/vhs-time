@@ -19,7 +19,7 @@ A round is one movie. Every step runs on its own clock, so the club keeps moving
    - **Time limit:** they have **48 hours**. They're told at once and reminded 24 hours before the deadline.
    - **Skipping:** **Skip my turn**, or running out of time, passes the pick to the next person. The skipper *keeps their place* for next round.
    - **No repeats:** movies the club has already watched can't be picked again.
-   - **Who goes next:** the line is the order on the Members page. Picking moves you to the back.
+   - **Who goes next:** the line is the order on the Manage members page. Picking moves you to the back.
 
 <p align="center"><img src="../screenshots/pick.jpg" alt="Step 2: it's your turn to pick, with the line, the deadline and popular movies in the genre" width="900"></p>
 <p align="center"><sub>Step 2: it's your turn to pick, with the line, the deadline and popular movies in the genre</sub></p>
@@ -31,9 +31,11 @@ A round is one movie. Every step runs on its own clock, so the club keeps moving
    - **Watch nights:** the **first watch night** is set automatically, alternating Thursday and Friday at 9 PM in the club's time zone, at least 12 hours after the movie is ready. Once the movie is ready, the picker or an admin can add an optional **second night** in the round's second week. Both nights come with calendar (.ics) invites.
 5. **Next round.** **14 days after the movie is ready to watch** (`CLUB_INTERVAL_DAYS`), so a slow download never eats into the watching time, the round ends with a recap and the next genre vote opens. **Once everyone in the pick rotation has rated the movie, the round ends early: 24 hours after the last rating.** That only ever brings the end forward; someone who joins the rotation meanwhile (a new member, or back from a break) puts the usual end back until they rate too; it doesn't apply while a second watch night is still ahead (after that night, a rating saved or changed starts the 24 hours); and it never ends while a group is watching together. Admins can switch it off in **Settings > Time limits**. An admin can also finish a round early by hand. A pick still waiting for its file is never ended automatically.
 
-**The Reviews tab** lists this round's movie and every movie the club has picked before, newest first, each with its average score and your own rating. You can rate and review any of them there, even an old one you watched somewhere else, and see everyone else's reviews of it once you've rated it yourself (this round's score stays hidden until then too). At the top is the club's average: each finished movie's average score, counted once, whatever its number of reviews. Old links to History open the Reviews tab.
+**The Reviews tab** lists this round's movie and every movie the club has picked before, newest first, each with its average score and your own rating. You can rate and review any of them there, even an old one you watched somewhere else, and see everyone else's reviews of it once you've rated it yourself (this round's score stays hidden until then too). The club's average (each finished movie's average score, counted once, whatever its number of reviews) is on the **Members** tab. Old links to History open the Reviews tab.
 
-**Last round's movie stays watchable** until the current round ends, from Library, Reviews, or a "Missed last round's movie?" card that shows how many days are left. It has its own room and chat, so a group watching it never crosses over with a group watching the current movie.
+**Last round's movie stays watchable** until the current round ends, from Library, Reviews, or a "From last round" card on the Round page that shows how many days are left. The card fits each member: **Watch** if they haven't started it, **Rate it** if they've watched without rating, and **Watch again** (with their rating) once they've rated it. It has its own room and chat, so a group watching it never crosses over with a group watching the current movie.
+
+**Who's in the club.** Everyone can see the other members on the **Members** tab: every name, who's online, the genres they've voted for (**Voted for**, from votes that are over) and their average rating, plus the club's average and its toughest critic and most generous member. Tapping a name opens a small card with how many reviews they've written and a link to them. Nothing private is shown (no emails), and there are no spoilers: this round's movie stays out of averages until you've rated it, and someone's reviews show only for movies you've rated yourself.
 
 **Taking a break.** In My settings, anyone can switch on "I'm taking a break", either open-ended or until a date. While on a break they're skipped for picks (keeping their place), get no emails or notifications, and nobody waits on their vote. They can still watch and review.
 
@@ -47,7 +49,7 @@ Any movie can be picked, so the file has to come from somewhere. There are two w
 
 Switch it on in **Settings > Radarr**. When a movie is picked:
 
-1. **Already in your library?** If the movie is in your main library (`LIBRARY_PATH`, mounted read-only), it's **copied** into the club's media folder in any quality, then converted. Your library copy is never touched. When picking, movies Radarr already has a file for get a small **In library · ready sooner** tag in the search results.
+1. **Already in your library?** If the movie is in your main library (`LIBRARY_PATH`, mounted read-only), it's **copied** into the club's media folder in any quality, then converted. Your library copy is never touched. If it's on your Radarr list without a file, it's searched with the club's profile, then put back on its own. When picking, movies Radarr already has a file for get a small **In library · ready sooner** tag in the search results.
 2. **Not there?** The app **adds the movie to Radarr** with the club's own root folder (the VHS Time media folder) and a quality profile made for the club. That profile wants 1080p first, takes 4K if that's all there is, and allows nothing over **16 GB**, so huge Blu-ray rips never download. If the first profile finds nothing, an optional fallback profile is tried.
 3. **Downloading.** Radarr and your downloader do the work. The round page shows the progress bar, updated every 15 seconds.
 4. **Imported.** When Radarr imports the file into the club folder, the app picks it up and converts it. It can then delete the original once the converted copy is made, and remove the movie from Radarr, so Radarr doesn't keep or re-download it.
@@ -62,7 +64,7 @@ Switch it on in **Settings > Radarr**. When a movie is picked:
 - No release was found after a while.
 - A release is too big.
 
-A health check runs every 5 minutes. Attaching a file by hand always works, and it stops Radarr for that movie. Radarr can be switched off at any time.
+A health check runs every 5 minutes. Settings > Radarr shows a problem straight away, but admins are only emailed (or sent a phone notification) if it's still there 3 checks in a row, about 15 minutes, so a nightly backup or update that restarts Radarr doesn't send an email. The same problem isn't emailed again for 12 hours. Attaching a file by hand always works, and it stops Radarr for that movie. Radarr can be switched off at any time.
 
 The address and API key can go in `.env` (`RADARR_URL`, `RADARR_API_KEY`) or in the app. Full setup, including how to build the Radarr quality profiles, is in [RADARR.md](../RADARR.md).
 

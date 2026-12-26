@@ -43,7 +43,7 @@ test('a shortcut into the media folder or the library can be attached; one that 
   assert.equal((await attach(movie('Library', 2), 'library.mp4')).status, 200);
   const r = await attach(movie('Evil', 3), 'evil.mp4');
   assert.equal(r.status, 400);
-  assert.match(r.body.error, /Choose a video file from the media folder/);
+  assert.match(r.body.error, /shortcut \(link\) to somewhere outside/);
   assert.equal((await attach(movie('Through', 4), 'data-folder/.settings.key.mp4')).status, 400);
 });
 

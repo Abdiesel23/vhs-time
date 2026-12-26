@@ -12,6 +12,7 @@ module.exports = function registerCastRoutes(ctx) {
     app,
     auth,
     castPlaces,
+    storage,
     convertedPath,
     currentWeek,
     findSubs,
@@ -22,6 +23,7 @@ module.exports = function registerCastRoutes(ctx) {
     previousRound,
     publicPoster,
     subsVtt,
+    videoAddress,
   } = ctx;
 
   // A TV can't sign in, so casting hands it a private link instead: /cast/<pass>/... The pass is 256 random
@@ -58,7 +60,8 @@ module.exports = function registerCastRoutes(ctx) {
       `UPDATE cast_passes SET revoked = 1 WHERE user_id = ? AND revoked = 0 AND hash NOT IN
     (SELECT hash FROM cast_passes WHERE user_id = ? AND revoked = 0 ORDER BY expires_at DESC LIMIT ?)`,
     ).run(req.user.id, req.user.id, CAST_PER_MEMBER);
-    const base = `${PUBLIC_URL}/cast/${pass}`;
+    // with a direct video address, TVs fetch from there too, around Cloudflare (see src/video-address.js)
+    const base = `${videoAddress.url() || PUBLIC_URL}/cast/${pass}`;
     const poster = publicPoster(m);
     // TVs (Chromecast and AirPlay alike) always get the single prepared 1080p MP4: it plays most reliably on TV players,
     // and a TV on home Wi-Fi rarely needs to step down in quality.
@@ -137,6 +140,10 @@ module.exports = function registerCastRoutes(ctx) {
       }
       db.prepare('UPDATE cast_passes SET last_used = ? WHERE hash = ?').run(Date.now(), c.hash);
       const noStore = { 'Cache-Control': 'private, no-store' };
+      // in video storage: the TV is sent on to R2 with a signed link (the request still comes here first, so a revoked
+      // or expired pass stops it as before). Not counted on the Streams page: nothing passes through here to count.
+      const stored = name === 'video.mp4' && storage.singleLink(m, Math.round((c.expires_at - Date.now()) / 1000));
+      if (stored) return res.set(noStore).redirect(stored); // 302
       if (name.endsWith('.mp4')) {
         const u = db.prepare('SELECT username FROM users WHERE id = ?').get(c.user_id);
         meterResponse(req, res, {

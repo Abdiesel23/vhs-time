@@ -24,7 +24,7 @@ There's no email for the second watch night or the last hours of voting. Those o
 
 **Choosing which events email or notify.** In **Settings > Notifications**, each event above has its own **Email** and **Push** switch, so you can, say, keep "voting opens" as a notification only, or stop admin emails about picks. Changes apply from the next event. Members' own choices still count on top, and **Email members**, **Notify members** and test messages always send.
 
-**Emailing members yourself.** On the Members page, **✉ Email members** sends your own message to any of these:
+**Emailing members yourself.** On the Manage members page, **✉ Email members** sends your own message to any of these:
 
 - members with reminders on
 - everyone with an address
@@ -54,7 +54,7 @@ Members can get notifications on their phone or computer, like any app's, even w
 
 Tapping a notification opens the club. Notifications are separate from email, so each member can have either, both or neither.
 
-**Sending your own.** On the Members page, **🔔 Notify members** works like Email members. You can send to everyone with notifications on, or to members you choose (members on a break are left out). Give it a title (up to 80 characters) and a short message (up to 300); your name is added at the end. It's limited to 10 sends an hour.
+**Sending your own.** On the Manage members page, **🔔 Notify members** works like Email members. You can send to everyone with notifications on, or to members you choose (members on a break are left out). Give it a title (up to 80 characters) and a short message (up to 300); your name is added at the end. It's limited to 10 sends an hour.
 
 **How it works (standard Web Push):**
 
